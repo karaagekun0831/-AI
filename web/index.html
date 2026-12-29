@@ -18,7 +18,7 @@ button,select{font-size:1rem;padding:6px 16px}
 <label>AIのテンプレ <select id="tpl"><option value="auto">おまかせ</option><option value="honey">はちみつ砲</option><option value="meisou">迷走砲</option><option value="pc">パフェモード</option><option value="ren">中開けRENモード</option><option value="none">使わない</option></select></label>
 <button id="train">AIを学習させる</button> <button id="reset">学習を忘れる（3秒長押し）</button></p>
 <details><summary>操作の設定（キーコン）</summary><p id="keys"></p><p><label>横移動が連続するまで(ms) <input id="das" type="number" min="0" style="width:5em"></label> <label>連続の間隔(ms) <input id="arr" type="number" min="5" style="width:5em"></label> <label>ソフトドロップの間隔(ms) <input id="sd" type="number" min="5" style="width:5em"></label></p></details>
-<p><button id="bench">強さを測る</button> <label><input type="checkbox" id="online" checked>対戦中も学習</label></p>
+<p><button id="bench">強さを測る</button> <label><input type="checkbox" id="online" checked>対戦中も学習</label> <label><input type="checkbox" id="renrise" checked>REN中もお邪魔がせり上がる</label></p>
 <p><label>RENを組む最低数 <select id="minren"><option>5</option><option>6</option><option selected>7</option><option>8</option><option>10</option></select></label></p>
 <p><label>曲を追加 <input type="file" id="songs" accept="audio/*" multiple></label> <button id="skip">次の曲</button> <label>音量 <input type="range" id="vol" min="0" max="100" value="40"></label> <span id="song"></span></p>
 <p id="stats"></p>
@@ -61,7 +61,8 @@ function lock(g,cells,p,ts,mini){
   const label=g.b.every(r=>r.every(c=>!c))?'ALL CLEAR':(ts||mini?'T-SPIN '+(mini?'MINI ':''):'')+['','SINGLE','DOUBLE','TRIPLE','TETRIS'][n];
   g.atk=(g.atk||0)+a;g.fx={t:performance.now(),rows:gone,label,a,sub:[hard&&g.b2b?'B2B':'',g.ren?g.ren+' REN':''].join(' ')};
   g.dpc=label=='ALL CLEAR';g.b2b=hard;const cut=Math.min(a,g.pending);g.pending-=cut;g.sent+=a-cut;if(a>cut)g.queue.push({n:a-cut,at:g.stun})}
- else{g.ren=-1;const hole=Math.random()*10|0;
+ else g.ren=-1;
+ if(!n||renrise.checked){const hole=Math.random()*10|0;
   for(;g.pending;g.pending--){g.b.shift();g.b.push(Array.from({length:10},(_,x)=>x==hole?'':'G'))}}
  if(!n&&cells.every(c=>c[1]<4))return over(g,'赤い線より上にミノを置いた');
  g.used=false;spawn(g)}
