@@ -288,14 +288,20 @@ fn ren_score(b: &Board, lines: i32, ren: i32, fire: bool) -> f32 {
     let ready = b.iter().filter(|&&r| r & 903 == 903).count() as f32;
     let res: u32 = b.iter().map(|r| (r & 120).count_ones()).sum();
     let off = (res as f32 - 3.0).abs();
-    if fire { return (ren + 1) as f32 * 30.0 + ready * 4.0 - off * 3.0; }
+    let mut h = [0i32; 10];
+    for x in 0..10 { if let Some(y) = (0..24).find(|&y| b[y] >> x & 1 == 1) { h[x] = 24 - y as i32; } }
+    let bump = (h[0] - h[1]).abs() + (h[1] - h[2]).abs() + (h[7] - h[8]).abs() + (h[8] - h[9]).abs();
+    let balance = (h[0] + h[1] + h[2] - h[7] - h[8] - h[9]).abs();
+    if fire { return (ren + 1) as f32 * 30.0 + ready * 4.0 - off * 6.0; }
+    let floating: u32 = b[..22].iter().map(|r| (r & 120).count_ones()).sum();
+    let shape = bump as f32 * 1.5 + balance as f32 * 0.7 + floating as f32 * 10.0;
     let mut left = [0u32; 24];
     for y in 0..24 { left[y] = b[y] & 903 | 120; }
     let cells: u32 = b.iter().map(|r| (r & 903).count_ones()).sum();
-    ready * 5.0 + cells as f32 * 1.5 - holes(&left).0 * 30.0 - off * 6.0 - if lines > 0 { 25.0 } else { 0.0 }
+    ready * 5.0 + cells as f32 * 1.5 - holes(&left).0 * 30.0 - off * 8.0 - shape - if lines > 0 { 25.0 } else { 0.0 }
 }
 
-struct Ctx { hint: Option<Cells>, dig: bool, bag: i32, push: f32, wait: bool, ren: i32, w: [f32; 13] }
+struct Ctx { room: bool, hint: Option<Cells>, dig: bool, bag: i32, push: f32, wait: bool, ren: i32, w: [f32; 13] }
 #[derive(Clone, Copy)]
 struct Node { score: f32, rew: f32, b: Board, cur: Option<usize>, hold: Option<usize>, i: usize, b2b: bool, ren: i32, first: Option<(Place, bool)>, second: Option<Cells> }
 
@@ -313,7 +319,7 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
             let af = a as f32;
             let mut rew = n.rew + w[6] * af + if l > 0 && a == 0 && !c.dig { w[7] } else { 0.0 };
             if c.ren == 0 {
-                rew += w[6] * af * 0.8 + if l == 4 { 4.0 } else { 0.0 };
+                rew += w[6] * af * 0.8 + if l == 4 { 7.0 } else { 0.0 };
                 let low = nb.iter().filter(|&&r| r != 0).count() < 13;
                 if l >= 1 && l <= 3 && !m.tspin && low && !c.dig { rew -= 18.0; }
                 // 空けている縦穴を、消さずに塞ぐ置き方は地形が悪くなる
@@ -328,8 +334,9 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
                     else { rew += w[9] - 4.0; }
                 }
             }
+            if c.ren == 0 && !c.dig && l > 0 && n.b2b && !b2b && nb.iter().filter(|&&r| r != 0).count() < 14 { rew -= 14.0; }
             if n.first.is_none() {
-                if c.wait && l > 0 { rew -= 12.0; }
+                if c.wait && c.ren == 0 && l > 0 { rew -= 1000.0; } // 相殺外し: 今は消さない
                 if c.hint == Some(m.cells) { rew += 2.0; }
                 rew += af * c.push;
             }
@@ -346,13 +353,13 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
                     // LST積み: 3列目(か8列目)が空く形でT-Spinが続くとき
                     let lst = [2, 7].iter().any(|&x| (0..24).any(|y| nb[y] != 0 && nb[y] >> x & 1 == 0 && nb[y].count_ones() >= 8));
                     if lst && second > 4.0 { s += 3.0; }
-                    if tst(&after) { s += 10.0; } // DT砲の形
+                    if tst(&after) { s += if c.room { 18.0 } else { 10.0 }; } // 余裕があればDT砲を優先
                 }
                 if n.first.is_none() && l == 0 && tst(&nb) {
                     s += 14.0;
                     // TSTタワー: 1回目を撃った後にも、もう一度TSTできる
                     if let Some(first) = places(&nb, T).into_iter().find(|p| p.tspin && lock(&nb, &p.cells).1 == 3) {
-                        if tst(&lock(&nb, &first.cells).0) { s += 10.0; }
+                        if tst(&lock(&nb, &first.cells).0) { s += if c.room { 18.0 } else { 6.0 }; }
                     }
                 }
                 s += w[10] * nb.iter().filter(|r| r.count_ones() >= 8).count() as f32;
@@ -424,11 +431,11 @@ pub extern "C" fn search() {
     let mut w = [0.0f32; 13];
     for k in 0..10 { w[k] = io[39 + k] as f32 / 1000.0; }
     for k in 0..3 { w[10 + k] = io[61 + k] as f32 / 1000.0; }
-    let dig = b.iter().filter(|r| r.count_ones() == 9).count() >= 2;
+    let dig = io[83] >= 2;
     let mut h: Cells = [(0, 0); 4];
     for k in 0..4 { h[k] = (io[64 + k * 2], io[65 + k * 2]); }
     let hint = if io[72] != 0 { Some(h) } else { None };
-    let c = Ctx { hint, dig, bag: io[60], push: io[36] as f32, wait: io[37] != 0, ren: io[38], w };
+    let c = Ctx { room: io[82] != 0, hint, dig, bag: io[60], push: io[36] as f32, wait: io[37] != 0, ren: io[38], w };
     let start = Node { score: 0.0, rew: 0.0, b, cur: piece(io[24]), hold: piece(io[25]), i: 0, b2b: io[32] != 0, ren: io[33], first: None, second: None };
     match think(start, &next, io[34].max(1) as usize, io[35].max(1) as usize, &c) {
         Some(((m, used), follow)) => {
