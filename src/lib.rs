@@ -244,14 +244,24 @@ fn tst(b: &Board) -> bool {
     b.iter().filter(|r| r.count_ones() >= 8).count() >= 3
         && places(b, T).iter().any(|m| m.tspin && lock(b, &m.cells).1 == 3)
 }
-fn well(b: &Board) -> f32 {
-    let (mut col, mut n) = (0, 0);
-    for y in (0..24).rev() {
+/// テトリス用の縦穴 (穴のビット, そろっている段数)。上から最初の並びを見る
+fn well_info(b: &Board) -> (u32, i32) {
+    let (mut col, mut n) = (0u32, 0i32);
+    for y in 0..24 {
         let e = FULL ^ b[y];
-        if n >= 4 || e == 0 || e & (e - 1) != 0 || (col != 0 && e != col) { break; }
-        col = e; n += 1;
+        let ready = e != 0 && e & (e - 1) == 0;
+        if n == 0 {
+            if ready { col = e; n = 1; }
+        } else if ready && e == col {
+            n += 1;
+        } else {
+            break;
+        }
     }
-    n as f32 * 2.0
+    (col, n)
+}
+fn well(b: &Board) -> f32 {
+    well_info(b).1.min(4) as f32 * 2.0
 }
 /// 一番上の穴を掘り出すまでに、上に積もっているブロックの数
 fn dig_cost(b: &Board) -> u32 {
@@ -305,7 +315,12 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
             if c.ren == 0 {
                 rew += w[6] * af * 0.8 + if l == 4 { 4.0 } else { 0.0 };
                 let low = nb.iter().filter(|&&r| r != 0).count() < 13;
-                if l >= 1 && l <= 3 && !m.tspin && low && !c.dig { rew -= 14.0; }
+                if l >= 1 && l <= 3 && !m.tspin && low && !c.dig { rew -= 18.0; }
+                // 空けている縦穴を、消さずに塞ぐ置き方は地形が悪くなる
+                let (col, ready) = well_info(&n.b);
+                if l == 0 && ready >= 2 && m.cells.iter().any(|q| col >> q.0 & 1 == 1) { rew -= 9.0; }
+                // 消したあとに下穴が増える(埋まる)手は避ける
+                if l > 0 && holes(&nb).0 > holes(&n.b).0 { rew -= 6.0; }
                 // 掘りREN: お邪魔があるときは、消しをつなげるほど高く評価する
                 if c.dig && l > 0 { rew += (ren + 1) as f32 * 4.0; }
                 if p == T {
@@ -331,12 +346,23 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
                     // LST積み: 3列目(か8列目)が空く形でT-Spinが続くとき
                     let lst = [2, 7].iter().any(|&x| (0..24).any(|y| nb[y] != 0 && nb[y] >> x & 1 == 0 && nb[y].count_ones() >= 8));
                     if lst && second > 4.0 { s += 3.0; }
-                    if tst(&after) { s += 8.0; }
+                    if tst(&after) { s += 10.0; } // DT砲の形
                 }
-                if n.first.is_none() && l == 0 && tst(&nb) { s += 14.0; }
+                if n.first.is_none() && l == 0 && tst(&nb) {
+                    s += 14.0;
+                    // TSTタワー: 1回目を撃った後にも、もう一度TSTできる
+                    if let Some(first) = places(&nb, T).into_iter().find(|p| p.tspin && lock(&nb, &p.cells).1 == 3) {
+                        if tst(&lock(&nb, &first.cells).0) { s += 10.0; }
+                    }
+                }
                 s += w[10] * nb.iter().filter(|r| r.count_ones() >= 8).count() as f32;
                 if n.b2b && !b2b { s += w[11] - 4.0; }
                 s += w[12] * dig_cost(&nb) as f32;
+                // 掘り: 穴の上の積み、埋まった穴、残りのお邪魔段が少ないほど良い
+                if c.dig {
+                    let rows = nb.iter().filter(|r| r.count_ones() == 9).count() as f32;
+                    s -= dig_cost(&nb) as f32 * 1.2 + holes(&nb).0 * 2.0 + rows * 2.0;
+                }
                 if stmb(&nb) { s += 4.0; }
                 s + if b2b { w[8] } else { 0.0 } + if hold == Some(T) { 3.0 } else { 0.0 }
             };
@@ -398,7 +424,7 @@ pub extern "C" fn search() {
     let mut w = [0.0f32; 13];
     for k in 0..10 { w[k] = io[39 + k] as f32 / 1000.0; }
     for k in 0..3 { w[10 + k] = io[61 + k] as f32 / 1000.0; }
-    let dig = b.iter().filter(|r| r.count_ones() == 9).count() >= 3;
+    let dig = b.iter().filter(|r| r.count_ones() == 9).count() >= 2;
     let mut h: Cells = [(0, 0); 4];
     for k in 0..4 { h[k] = (io[64 + k * 2], io[65 + k * 2]); }
     let hint = if io[72] != 0 { Some(h) } else { None };
