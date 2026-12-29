@@ -298,7 +298,7 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
             if c.ren == 0 {
                 rew += w[6] * af * 0.8 + if l == 4 { 4.0 } else { 0.0 };
                 let low = nb.iter().filter(|&&r| r != 0).count() < 13;
-                if (l == 1 || l == 2) && !m.tspin && low && !c.dig && n.ren < 0 { rew -= 12.0; }
+                if l >= 1 && l <= 3 && !m.tspin && low && !c.dig { rew -= 14.0; }
                 // 掘りREN: お邪魔があるときは、消しをつなげるほど高く評価する
                 if c.dig && l > 0 { rew += (ren + 1) as f32 * 4.0; }
                 if p == T {
@@ -315,7 +315,8 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
                 rew + ren_score(&nb, l, ren, c.ren == 2)
             } else {
                 // 中盤の形: 撃った後の地形で評価し、STSDやDTも加点
-                let (v, after) = tslot(&nb);
+                let (mut v, after) = tslot(&nb);
+                if holes(&after).0 > holes(&n.b).0 { v *= 0.3; } // 撃った後が汚くなる形は低く見る
                 let mut s = rew + shape_score(&after, w) + v + well(&nb);
                 if v >= 11.0 {
                     let second = tslot(&after).0;
@@ -327,7 +328,7 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
                 }
                 if n.first.is_none() && l == 0 && tst(&nb) { s += 14.0; }
                 s += w[10] * nb.iter().filter(|r| r.count_ones() >= 8).count() as f32;
-                if n.b2b && !b2b { s += w[11]; }
+                if n.b2b && !b2b { s += w[11] - 4.0; }
                 s += w[12] * dig_cost(&nb) as f32;
                 s + if b2b { w[8] } else { 0.0 } + if hold == Some(T) { 3.0 } else { 0.0 }
             };
