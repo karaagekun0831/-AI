@@ -19,6 +19,8 @@ button,select{font-size:1rem;padding:6px 16px}
 <button id="train">AIを学習させる</button> <button id="reset">学習を忘れる（3秒長押し）</button></p>
 <details><summary>操作の設定（キーコン）</summary><p id="keys"></p><p><label>横移動が連続するまで(ms) <input id="das" type="number" min="0" style="width:5em"></label> <label>連続の間隔(ms) <input id="arr" type="number" min="5" style="width:5em"></label> <label>ソフトドロップの間隔(ms) <input id="sd" type="number" min="5" style="width:5em"></label></p></details>
 <p><button id="bench">強さを測る</button> <label><input type="checkbox" id="online" checked>対戦中も学習</label></p>
+<p><label>RENを組む最低数 <select id="minren"><option>5</option><option>6</option><option selected>7</option><option>8</option><option>10</option></select></label></p>
+<p><label>曲を追加 <input type="file" id="songs" accept="audio/*" multiple></label> <button id="skip">次の曲</button> <label>音量 <input type="range" id="vol" min="0" max="100" value="40"></label> <span id="song"></span></p>
 <p id="stats"></p>
 <p id="log" aria-live="polite"></p>
 <p id="msg">キーは「操作の設定」で変えられます</p>
@@ -104,12 +106,12 @@ async function aiTurn(id,idx){
   if(g.plan=='build'&&holesIn(rows(g))>0)g.plan=null; /* 汚くなったらやめる */
   if(g.plan=='fire'&&g.ren>=0)g.fired=true;
   if(+level.value>=75&&g.ren<0&&!g.opening&&tpl.value!='none'&&!g.dpc){ /* 連鎖プランを立てる */
-   if(!g.plan&&!g.opening&&g.pending==0&&risk<4&&height(g)<=2&&holesIn(rows(g))==0&&height(you)<12&&Math.random()<(g.sent?0.05:0.2)){g.plan='build';log.textContent=`AIが連鎖をねらいます: 10段積むと連鎖で約12 / そのままテトリスで約9`}
+   if(!g.plan&&!g.opening&&g.drawn>15&&g.pending==0&&risk<4&&height(g)<=2&&holesIn(rows(g))==0&&height(you)<12&&Math.random()<(g.sent?0.05:0.2)){g.plan='build';log.textContent=`AIが連鎖をねらいます: 10段積むと連鎖で約12 / そのままテトリスで約9`}
    else if(g.plan=='fire'&&g.fired){g.plan=null;g.fired=false}}
   if(g.plan=='fire'&&g.ren>=0)g.fired=true;
   if(g.plan=='build'){const n=readyRows(rows(g)),chain=renSum(Math.round(n*0.75)),tet=Math.max(0,Math.floor(n/4)*5-1);
-   if((n>=10||((g.pending>0||risk>=4||height(g)>=14)&&n>=4))&&(chain>tet||g.pending>0||height(g)>=14)){g.plan='fire';log.textContent=`連鎖を発動: 予想 ${chain} / テトリスなら ${tet}`}
-   else if(height(g)>=16)g.plan=null}
+   if(n>=+minren.value+2){g.plan='fire';log.textContent=`連鎖を発動: 予想 ${chain} / テトリスなら ${tet}`}
+   else if(height(g)>=15||(g.pending>0&&height(g)+g.pending>=17))g.plan=null}
   if(g.plan)ctx.ren=g.plan;
   if(g.opening&&(height(g)>4||g.pending>0||(g.dpc&&height(g)==0)))g.opening=false;
   const k=(g.drawn+5)%7,seen=[g.last,...q].slice(6-k),bag=[...'IJLOSTZ'].filter(p=>!seen.includes(p)).join('');
@@ -123,7 +125,9 @@ async function aiTurn(id,idx){
   if(res.name)log.textContent=res.name=='pc'?'AIがパーフェクトクリアをねらっています':'AIのテンプレ: '+({honey:'はちみつ砲',meisou:'迷走砲',dpc:'DPC'})[res.name];
   if(res.note)log.textContent=res.note;
   const mv=res.mv;if(!mv){over(g);break}
-  if(mv.hold)hold(g);
+  const want=pieceOf(mv.cells);
+  if(want&&g.m.p!=want&&(g.hold||g.q[0])==want)hold(g);
+  if(want&&g.m.p!=want){drop(g);show();continue} /* 念のため: 合わないときはそのまま落とす */
   const path=hardPath(g,mv.cells)||mv.path;const soft=path.includes('d');
   while(path[path.length-1]=='d')path.pop();
   const step={25:150,50:90,75:40,100:18}[level.value],t0=performance.now();
@@ -131,7 +135,11 @@ async function aiTurn(id,idx){
    if(act=='l')move(g,-1,0);else if(act=='r')move(g,1,0);else if(act=='d')move(g,0,1);else rot(g,act);show()}
   await sleep(Math.max(step,{25:1400,50:900,75:450,100:180}[level.value]-(performance.now()-t0)));if(!running||id!=game)return;
   if(!soft){const from=cellsOf(g);while(move(g,0,1));g.trail={t:performance.now(),from,to:cellsOf(g)}}
-  drop(g);show()}}
+  while(move(g,0,1));
+  if(sig(cellsOf(g))==sig(mv.cells))drop(g);else lock(g,mv.cells,g.m.p,false);
+  show()}}
+function pieceOf(cells){const norm=c=>{const x=Math.min(...c.map(v=>v[0])),y=Math.min(...c.map(v=>v[1]));return c.map(v=>(v[0]-x)+','+(v[1]-y)).sort().join()};
+ const k=norm(cells);return Object.keys(SHAPES).find(p=>SHAPES[p].some(s=>norm(s)==k))}
 function hardPath(g,cells){const start={...g.m},want=sig(cells);
  for(const rots of [[],[1],[-1],[1,1]])for(let dx=-6;dx<=6;dx++){g.m={...start};const path=[];
   for(const d of rots){rot(g,d);path.push(d)}
@@ -172,6 +180,11 @@ addEventListener('keydown',e=>{
 addEventListener('keyup',e=>{for(const a in NAMES_K)if(conf[a]==e.code)release(a)});
 addEventListener('blur',()=>Object.keys(held).forEach(release));
 das.onchange=()=>{conf.das=+das.value;save()};arr.onchange=()=>{conf.arr=+arr.value;save()};
+const player_=new Audio(),list=[];let track=-1;
+function playSong(i){if(!list.length)return;track=i%list.length;player_.src=list[track].url;player_.volume=vol.value/100;song.textContent=`♪ ${list[track].name}（${track+1}/${list.length}）`;player_.play().catch(()=>{})}
+songs.onchange=()=>{for(const f of songs.files)list.push({name:f.name,url:URL.createObjectURL(f)});songs.blur();if(player_.paused)playSong(Math.max(0,track))};
+player_.onended=()=>playSong(track+1);skip.onclick=()=>{skip.blur();playSong(track+1)};
+vol.oninput=()=>{player_.volume=vol.value/100};vol.onchange=()=>vol.blur();minren.onchange=()=>minren.blur();
 sd.onchange=()=>{conf.sd=+sd.value;save()};
 function setPause(v){if(!running)return;paused=v;pause.textContent=v?'再開 (Esc)':'中断 (Esc)';msg.textContent=v?'中断中':watching?'AI同士の観戦中':'対戦中';Object.keys(held).forEach(release)}
 pause.onclick=()=>{pause.blur();setPause(!paused)};
