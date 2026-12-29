@@ -43,7 +43,7 @@ function renScore(b,l,rn,mode){return mode=='fire'?(rn+1)*30+fireEval(b):renEval
 function well(b){ // テトリス用にそろった段を高く評価する
  let col=0,n=0;for(let y=23;y>=0&&n<4;y--){const e=1023^b[y];if(!e||e&(e-1))break;if(col&&e!=col)break;col=e;n++}return n*2}
 function threat(o){const b=o.b.map(r=>r.reduce((v,c,x)=>c?v|1<<x:v,0));return Math.max(well(b)/2,tslot(b).v>=11?4:0,o.ren>=1?4:0)}
-const holesIn=b=>{let n=0,above=0;for(const r of b){let v=above&~r&63;while(v){v&=v-1;n++}above|=r}return n};
+const holesIn=b=>{let n=0,above=0;for(const r of b){let v=above&~r&903;while(v){v&=v-1;n++}above|=r}return n};
 function pcOpen(b,cur,held,next){ // 最初は4段以内に穴なく積み、残りはパフェ探索にまかせる
  const score=b=>{let sc=0;const seen=new Set();for(let y=0;y<24;y++)for(let x=0;x<10;x++){const f=b[y]>>x&1;if(f){if(y<20)return -1e9;sc+=10-x}
    else if(y>=20&&!seen.has(y*10+x)){let n=0;const st=[[x,y]];seen.add(y*10+x);while(st.length){const [i,j]=st.pop();n++;for(const [p,q] of [[i+1,j],[i-1,j],[i,j+1],[i,j-1]])if(p>=0&&p<10&&q>=20&&q<24&&!(b[q]>>p&1)&&!seen.has(q*10+p)){seen.add(q*10+p);st.push([p,q])}}if(n%4)sc-=200}}
@@ -152,7 +152,7 @@ function pcFind(b,cur,held,next){
  return null}
 // REN(連鎖)用: 右4列を空け、左6列を高く積んでから一気に消す
 const renSum=n=>[0,0,1,1,2,2,3,3,4,4,4,5].slice(0,n).reduce((a,c)=>a+c,0);
-const readyRows=b=>b.filter(r=>(r&63)==63).length;
+const readyRows=b=>b.filter(r=>(r&903)==903).length;
 function fireEval(b){let res=0;for(const r of b){let v=r>>6;while(v){v&=v-1;res++}}return readyRows(b)*4-Math.abs(res-3)*3}
 function renEval(b){let holes=0,left=0,res=0;
  for(let x=0;x<10;x++){let seen=false;for(let y=0;y<24;y++){const f=b[y]>>x&1;if(f){seen=true;if(x<6)left++;else res++}else if(seen&&x<6)holes++}}
