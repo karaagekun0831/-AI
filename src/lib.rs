@@ -334,7 +334,11 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
                     else { rew += w[9] - 4.0; }
                 }
             }
+            if c.ren == 0 && !c.dig && l > 0 { rew -= (holes(&nb).0 - holes(&n.b).0).max(0.0) * 5.0; }
+            if c.ren == 0 && !c.dig && m.tspin && l == 1 { rew -= 4.0; }
             if c.ren == 0 && !c.dig && l > 0 && n.b2b && !b2b && nb.iter().filter(|&&r| r != 0).count() < 14 { rew -= 14.0; }
+            // 連鎖の発動中は、消せる手があるかぎり消し続ける
+            if c.ren == 2 { rew += if l > 0 { 100.0 } else { -300.0 }; }
             if n.first.is_none() {
                 if c.wait && c.ren == 0 && l > 0 { rew -= 1000.0; } // 相殺外し: 今は消さない
                 if c.hint == Some(m.cells) { rew += 2.0; }
@@ -345,6 +349,8 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
             } else {
                 // 中盤の形: 撃った後の地形で評価し、STSDやDTも加点
                 let (mut v, after) = tslot(&nb);
+                let dirty = holes(&after).0;
+                if dirty > 0.0 { v *= 0.4; } // 穴がある地形で無理にT-Spinを作らない
                 if holes(&after).0 > holes(&n.b).0 { v *= 0.3; } // 撃った後が汚くなる形は低く見る
                 let mut s = rew + shape_score(&after, w) + v + well(&nb);
                 if v >= 11.0 {
@@ -365,6 +371,7 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
                 s += w[10] * nb.iter().filter(|r| r.count_ones() >= 8).count() as f32;
                 if n.b2b && !b2b { s += w[11] - 4.0; }
                 s += w[12] * dig_cost(&nb) as f32;
+                s += well(&after) - dirty * 3.0;
                 // 掘り: 穴の上の積み、埋まった穴、残りのお邪魔段が少ないほど良い
                 if c.dig {
                     let rows = nb.iter().filter(|r| r.count_ones() == 9).count() as f32;
