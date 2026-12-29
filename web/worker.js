@@ -62,10 +62,10 @@ onmessage=async e=>{
    else if((d.pending>0||inc>=4)&&me+d.pending+inc<=15){d.ctx.wait=true;d.ctx.push=0;note='相殺を外すために積んでいます'}
   }
   // 1) DPCの形 → 2) パフェ → 3) テンプレ
-  if(!mv&&!d.ctx.ren&&(d.td||d.opening||lv>=75&&!d.ctx.wait)){const r=pcSolve(d.rows,d.cur,d.hold,d.next,d.opening||d.td,d.bag,d.opening?1:5);
+  if(!mv&&!d.ctx.ren&&(d.td||d.opening||lv>=75&&!d.ctx.wait)){const r=pcSolve(d.rows,d.cur,d.hold,d.next,d.opening||(d.td&&d.cleared),d.bag,d.opening?1:5);
    if(r){const m=places(d.rows,r.hold?(d.hold||d.next[0]):d.cur,true).find(m=>sig(m.cells)==sig(r.cells));
     if(m){mv={cells:r.cells,hold:r.hold,tspin:false,key:m.key,prev:m.prev};name='pc'}}}
-  if(!mv&&lv>=50&&!d.ctx.ren&&!d.ctx.wait){mv=book(d.rows,d.cur,d.hold,d.next,d.book);if(mv)name=mv.name}
+  if(!mv&&lv>=50&&!d.ctx.ren&&(!d.ctx.wait||d.pending==0)){mv=book(d.rows,d.cur,d.hold,d.next,d.book);if(mv)name=mv.name}
   d.ctx.room=d.pending==0&&height(d.rows)<=10&&(!d.opp||oppAttack(d.opp)<4);
   if(!mv){
    const io=new Int32Array(wasm.memory.buffer,wasm.io_ptr(),96);
