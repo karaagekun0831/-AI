@@ -175,64 +175,86 @@ fn ren_score(b: &Board, lines: i32, ren: i32, fire: bool) -> f32 {
     ready * 5.0 + cells as f32 * 1.5 - holes(&left).0 * 30.0 - off * 6.0 - if lines > 0 { 25.0 } else { 0.0 }
 }
 
-struct Ctx { push: f32, wait: bool, ren: i32, w: [f32; 10] }
+struct Ctx { dig: bool, bag: i32, push: f32, wait: bool, ren: i32, w: [f32; 10] }
 #[derive(Clone, Copy)]
 struct Node { score: f32, rew: f32, b: Board, cur: Option<usize>, hold: Option<usize>, i: usize, b2b: bool, ren: i32, first: Option<(Place, bool)> }
 
-fn think(start: Node, next: &[usize], depth: usize, width: usize, c: &Ctx) -> Option<(Place, bool)> {
+fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
     let w = &c.w;
+    let Some(cur) = n.cur else { return };
+    let mut choices = vec![(cur, n.hold, n.i, false)];
+    if let Some(h) = n.hold { choices.push((h, Some(cur), n.i, true)); }
+    else if n.i < next.len() { choices.push((next[n.i], Some(cur), n.i + 1, true)); }
+    for (p, hold, i, used) in choices {
+        for m in places(&n.b, p) {
+            if m.cells.iter().all(|q| q.1 < 4) { continue; }
+            let (nb, l) = lock(&n.b, &m.cells);
+            let (a, b2b, ren) = attack(l, m.tspin, n.b2b, n.ren, &nb);
+            let af = a as f32;
+            let mut rew = n.rew + w[6] * af + if l > 0 && a == 0 && !c.dig { w[7] } else { 0.0 };
+            if c.ren == 0 {
+                rew += w[6] * af * 0.8 + if l == 4 { 4.0 } else { 0.0 };
+                let low = nb.iter().filter(|&&r| r != 0).count() < 13;
+                if l > 0 && l < 4 && !m.tspin && low && !c.dig { rew -= 5.0; }
+                // 掘りREN: お邪魔があるときは、消しをつなげるほど高く評価する
+                if c.dig && l > 0 { rew += (ren + 1) as f32 * 4.0; }
+                if p == T {
+                    if m.tspin && l > 0 { rew += 5.0 * l as f32 - holes(&nb).0 * 1.5; }
+                    else { rew += w[9] - 4.0; }
+                }
+            }
+            if n.first.is_none() {
+                if c.wait && l > 0 && !m.tspin { rew -= 6.0; }
+                rew += af * c.push;
+            }
+            let score = if c.ren > 0 {
+                rew + ren_score(&nb, l, ren, c.ren == 2)
+            } else {
+                // 中盤の形: 撃った後の地形で評価し、STSDやDTも加点
+                let (v, after) = tslot(&nb);
+                let mut s = rew + shape_score(&after, w) + v + well(&nb);
+                if v >= 11.0 {
+                    s += tslot(&after).0 * 0.8;
+                    if tst(&after) { s += 8.0; }
+                }
+                if n.first.is_none() && l == 0 && tst(&nb) { s += 14.0; }
+                s + if b2b { w[8] } else { 0.0 } + if hold == Some(T) { 3.0 } else { 0.0 }
+            };
+            out.push(Node { score, rew, b: nb, cur: next.get(i).copied(), hold, i: i + 1, b2b, ren,
+                first: n.first.or(Some((m, used))) });
+        }
+    }
+}
+
+fn think(start: Node, next: &[usize], depth: usize, width: usize, c: &Ctx) -> Option<(Place, bool)> {
     let mut beam = vec![start];
     let mut best = None;
     for _ in 0..depth {
         let mut out: Vec<Node> = Vec::new();
-        for n in &beam {
-            let Some(cur) = n.cur else { continue };
-            let mut choices = vec![(cur, n.hold, n.i, false)];
-            if let Some(h) = n.hold { choices.push((h, Some(cur), n.i, true)); }
-            else if n.i < next.len() { choices.push((next[n.i], Some(cur), n.i + 1, true)); }
-            for (p, hold, i, used) in choices {
-                for m in places(&n.b, p) {
-                    if m.cells.iter().all(|q| q.1 < 4) { continue; }
-                    let (nb, l) = lock(&n.b, &m.cells);
-                    let (a, b2b, ren) = attack(l, m.tspin, n.b2b, n.ren, &nb);
-                    let af = a as f32;
-                    let mut rew = n.rew + w[6] * af + if l > 0 && a == 0 { w[7] } else { 0.0 };
-                    if c.ren == 0 {
-                        rew += w[6] * af * 0.8 + if l == 4 { 4.0 } else { 0.0 };
-                        let low = nb.iter().filter(|&&r| r != 0).count() < 13;
-                        if l > 0 && l < 4 && !m.tspin && low { rew -= 5.0; }
-                        if p == T {
-                            if m.tspin && l > 0 { rew += 5.0 * l as f32 - holes(&nb).0 * 1.5; }
-                            else { rew += w[9] - 4.0; }
-                        }
-                    }
-                    if n.first.is_none() {
-                        if c.wait && l > 0 && !m.tspin { rew -= 6.0; }
-                        rew += af * c.push;
-                    }
-                    let score = if c.ren > 0 {
-                        rew + ren_score(&nb, l, ren, c.ren == 2)
-                    } else {
-                        // 中盤の形: 撃った後の地形で評価し、2連TSD(STSD)やDTも加点
-                        let (v, after) = tslot(&nb);
-                        let mut s = rew + shape_score(&after, w) + v + well(&nb);
-                        if v >= 11.0 {
-                            s += tslot(&after).0 * 0.5;
-                            if tst(&after) { s += 8.0; }
-                        }
-                        if n.first.is_none() && l == 0 && tst(&nb) { s += 14.0; }
-                        s + if b2b { w[8] } else { 0.0 } + if hold == Some(T) { 3.0 } else { 0.0 }
-                    };
-                    out.push(Node { score, rew, b: nb, cur: next.get(i).copied(), hold, i: i + 1, b2b, ren,
-                        first: n.first.or(Some((m, used))) });
-                }
-            }
-        }
+        for n in &beam { expand(n, next, c, &mut out); }
         if out.is_empty() { break; }
         out.sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
         out.truncate(width);
         best = out[0].first;
         beam = out;
+    }
+    // 7種1巡: NEXTの次に来る可能性があるミノで、平均が一番良い手を選ぶ
+    if c.bag != 0 && depth > next.len() {
+        let mut top = f32::MIN;
+        for n in beam.iter().take(8) {
+            let (mut sum, mut count) = (0.0f32, 0);
+            for p in 0..7 {
+                if c.bag >> p & 1 == 0 { continue; }
+                let mut child = *n;
+                child.cur = Some(p);
+                child.i = next.len();
+                let mut out = Vec::new();
+                expand(&child, next, c, &mut out);
+                sum += out.iter().map(|o| o.score).fold(n.score - 100.0, f32::max);
+                count += 1;
+            }
+            if count > 0 && sum / count as f32 > top { top = sum / count as f32; best = n.first; }
+        }
     }
     best
 }
@@ -251,7 +273,8 @@ pub extern "C" fn search() {
     let next: Vec<usize> = (0..io[26].clamp(0, 5) as usize).filter_map(|k| piece(io[27 + k])).collect();
     let mut w = [0.0f32; 10];
     for k in 0..10 { w[k] = io[39 + k] as f32 / 1000.0; }
-    let c = Ctx { push: io[36] as f32, wait: io[37] != 0, ren: io[38], w };
+    let dig = b.iter().filter(|r| r.count_ones() == 9).count() >= 3;
+    let c = Ctx { dig, bag: io[60], push: io[36] as f32, wait: io[37] != 0, ren: io[38], w };
     let start = Node { score: 0.0, rew: 0.0, b, cur: piece(io[24]), hold: piece(io[25]), i: 0, b2b: io[32] != 0, ren: io[33], first: None };
     match think(start, &next, io[34].max(1) as usize, io[35].max(1) as usize, &c) {
         Some((m, used)) => {
