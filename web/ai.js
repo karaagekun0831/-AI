@@ -135,18 +135,19 @@ function pcFind(b,cur,held,next){
  const cnt=r=>{let c=0;while(r){r&=r-1;c++}return c};
  const top=24-b.findIndex(r=>r);if(top>4||top<1||top>24)return null;
  const filled=b.reduce((n,r)=>n+cnt(r),0);
- for(let H=top;H<=4;H++){const need=(H*10-filled)/4;if(!Number.isInteger(need)||need<1||need>Math.min(6,next.length+1))continue;
-  let nodes=0;
+ for(let H=top;H<=4;H++){const need=(H*10-filled)/4;if(!Number.isInteger(need)||need<1||need>Math.min(7,next.length+1+(held?1:0)))continue;
+  let nodes=0;const failed=new Set();
   const ok=(b,h)=>{const seen=new Set();for(let y=24-h;y<24;y++)for(let x=0;x<10;x++){if(b[y]>>x&1||seen.has(y*10+x))continue;let n=0;const st=[[x,y]];seen.add(y*10+x);
     while(st.length){const [i,j]=st.pop();n++;for(const [p,q] of [[i+1,j],[i-1,j],[i,j+1],[i,j-1]])if(p>=0&&p<10&&q>=24-h&&q<24&&!(b[q]>>p&1)&&!seen.has(q*10+p)){seen.add(q*10+p);st.push([p,q])}}if(n%4)return false}return true};
-  const dfs=(b,c,h,i,H)=>{if(++nodes>600||!c)return null;
+  const dfs=(b,c,h,i,H)=>{if(++nodes>6000||!c)return null;
+   const key=b.join()+c+h+i;if(failed.has(key))return null;
    const ch=[[c,h,i,false]];if(h&&h!=c)ch.push([h,c,i,true]);else if(!h&&i<next.length)ch.push([next[i],c,i+1,true]);
    for(const [p,nh,ni,used] of ch)for(const m of places(b,p,true)){
     if(m.cells.some(c=>c[1]<24-H))continue;const [nb,n]=aLock(b,m.cells);
     const move={cells:m.cells,hold:used,tspin:m.tspin,key:m.key,prev:m.prev};
     if(H==n)return move;if(!ok(nb,H-n))continue;
     if(dfs(nb,next[ni],nh,ni+1,H-n))return move}
-   return null};
+   failed.add(key);return null};
   const r=dfs(b,cur,held,0,H);if(r)return r}
  return null}
 // REN(連鎖)用: 右4列を空け、左6列を高く積んでから一気に消す
