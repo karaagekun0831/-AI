@@ -99,30 +99,33 @@ function parse(d,mirror){const base=[],empty=[],at={},rows=d.split('/');
    for(const n of [[x+1,y],[x-1,y],[x,y+1],[x,y-1]].map(String))if(at[n]==c){at[n]=null;st.push(n)}}
   if(comp.length!=4)return null;pieces.push({p:c.toUpperCase(),cells:comp})}
  return {base,empty,pieces}}
-BOOKS.dpc=['-------s--/-------ssi/llljjUUUsi/loojzzUooi/-ooj-zzooi','-------j--/-------jjj/siiiiUUUll/ssoozzUool/-soo-zzool',
- '----z-----/i--zz-----/ioozUUUjjj/ioossUlooj/i-ssllloo-','-----l----/---lll----/sUUUzjiiii/ssUzzjjjoo/-s-ziiiioo',
- '-----oo--i/-----oo--i/szzUUUjjji/sszzUlllji/-s---lIIII'];
+BOOKS.dpc=['-------s--/-------ssi/SlljjUUUsi/SSljzzUooi/-Slj-zzooi', '-------j--/-------jjj/SiiiiUUUss/SSoozzUssl/-Soo-zzlll', '-----s----/-----ss--i/SllUUUsooi/SSljUzzooi/-Sljjjzz-i', '------z---/-----zz--i/oojjjzUUUi/oossjSSUli/-ss-SSllli', '------z---/-----zz--j/SlloozUUUj/SSloossUjj/-Sl-ssiiii', '-------s--/-------ssi/SllzzUUUsi/SSljzzUooi/-Sljjj-ooi', '---oo-----/i--oo-----/iUUUsszzll/ijUssSSzzl/ijjjSS---l', '-----l----/---lll----/sUUUzjiiii/ssUzzjjjoo/-s-zIIIIoo', '-----oo--i/-----oo--i/szzUUUjjji/sszzUlllji/-s---lIIII', '--ssz---oo/-sszz--joo/lllzUUUjjj/lIIIIUiiii', '--lll---oo/-zlss--joo/zzssUUUjjj/zIIIIUiiii', '--jjj---ss/-zooj--ssl/zzooUUUlll/zIIIIUiiii', '------z---/j----zz--i/jjjsszUUUi/oossTTTUli/oo---Tllli', '----z-----/i--zz-----/ioozUUUjjj/ioossUlOOj/i-sslllOO-', '--z-------/izz-------/izUUUoolll/iooUjoolss/ioo-jjjss-', '-z--------/zz-------i/zUUUllooji/OOUsslooji/OOss-l-jji', '----------/---------i/j------lli/jjjssUUUli/oosszzUJli/oo---zzJJJ'];
+BOOKS.dpc.push('-----l----/---lll----/sUUUzjiiii/ssUzzjjjoo/-s-zIIIIoo','----------/--ssz---oo/-sszz--joo/lllzUUUjjj/lIIIIUiiii','----------/--lll---oo/-zlss--joo/zzssUUUjjj/zIIIIUiiii','----------/--jjj---ss/-zooj--ssl/zzooUUUlll/zIIIIUiiii','----------/--ssz--jj-/-sszz--joo/lllzUUUjoo/lIIIIUiiii','-------s--/-------ssI/jiiiiUUUsI/jjjlzzUooI/-lll-zzooI','--z-------/izz-------/izUUUoolll/iooUjoolss/ioo-jjjss-','-z--------/zz-------i/zUUUllooji/OOUsslooji/OOss-l-jji','---jjj--oo/l--zzjs-oo/lUUUzzssOO/llUiiiisOO','---szz--oo/l--sszz-oo/lUUUsjjjOO/llUiiiijOO','-----s----/l----ss---/lzzUUUsjjj/llzzUooOOj/iiii-ooOO-','------z---/-----zz--i/oojjjzUUUi/oossjSSUli/-ss-SSllli','---oo-----/i--oo-----/iUUUsszzll/ijUssSSzzl/ijjjSS---l');
 BOOKS.mid=['------s---/cc----ssoo/ccjj---soo/ccjzz-cccc/ccj-zzcccc'];
+BOOKS.td=[HONEY1,...MEI1];
 const VARIANTS=[];
 for(const name in BOOKS)for(const d of BOOKS[name])for(const m of [false,true]){const v=parse(d,m);if(v)VARIANTS.push({name,...v})}
 const full=(b,[x,y])=>b[y]>>x&1;
 const sig=cells=>cells.map(c=>c[1]*10+c[0]).sort((a,b)=>a-b).join();
 function midFit(b,v){
- for(let dy=0;dy<=12;dy++){const up=c=>[c[0],c[1]-dy],base=v.base.map(up),empty=v.empty.map(up);
+ const td=v.name=='td',cnt=r=>{let c=0;while(r){r&=r-1;c++}return c};
+ for(let dy=td?1:0;dy<=(td?9:12);dy++){if(td&&cnt(b[24-dy])<9)continue;const up=c=>[c[0],c[1]-dy],base=v.base.map(up),empty=v.empty.map(up);
   if(!base.every(c=>full(b,c))||empty.some(c=>full(b,c)))continue;
   const pieces=v.pieces.map(t=>({p:t.p,cells:t.cells.map(up)}));
-  if(pieces.every(t=>t.cells.every(c=>full(b,c))||t.cells.every(c=>!full(b,c))))return {name:'mid',base,pieces}}
+  if(pieces.every(t=>t.cells.every(c=>full(b,c))||t.cells.every(c=>!full(b,c))))return {name:v.name,base,pieces}}
  return null}
-function book(b,cur,held,next,which){
+function book(b,cur,held,next,which,room){
  if(which=='none')return null;
  const count=b.reduce((n,r)=>{while(r){r&=r-1;n++}return n},0);
+ const cache=new Map();
  let best=null;
  for(let v of VARIANTS){
-  if(v.name=='mid'){const m=midFit(b,v);if(!m)continue;v=m}
-  if(v.name!='mid'&&(which=='dpc'?v.name!='dpc':v.name=='dpc'||(which!='auto'&&v.name!=which)))continue;
+  if(v.name=='td'&&!room)continue;
+  if(v.name=='mid'||v.name=='td'){const m=midFit(b,v);if(!m)continue;v=m}
+  if(v.name!='mid'&&v.name!='td'&&(which=='dpc'?v.name!='dpc':v.name=='dpc'||(which!='auto'&&v.name!=which)))continue;
   if(!v.base.every(c=>full(b,c)))continue;
   const rem=v.pieces.filter(t=>!t.cells.every(c=>full(b,c)));
-  if(!rem.length||v.name!='mid'&&count!=v.base.length+4*(v.pieces.length-rem.length))continue;
+  if(!rem.length||v.name!='mid'&&v.name!='td'&&count!=v.base.length+4*(v.pieces.length-rem.length))continue;
   const memo=new Map();
   const dfs=(b,c,h,i,rem)=>{
    const key=b.join()+c+h+i;if(memo.has(key))return memo.get(key);
@@ -130,12 +133,12 @@ function book(b,cur,held,next,which){
    const ch=c?[[c,h,i,false]]:[];
    if(c&&h)ch.push([h,c,i,true]);else if(c&&i<next.length)ch.push([next[i],c,i+1,true]);
    for(const [p,nh,ni,used] of ch){let list=null;
-    for(const t of rem){if(t.p!=p)continue;list=list||places(b,p,true);
+    for(const t of rem){if(t.p!=p)continue;if(!list){const k=b.join()+p;list=cache.get(k);if(!list){list=places(b,p,true);cache.set(k,list)}}
      const m=list.find(m=>sig(m.cells)==sig(t.cells));if(!m)continue;
      const sub=dfs(aLock(b,m.cells)[0],next[ni],nh,ni+1,rem.filter(x=>x!=t));
      if(sub.n+1>res.n)res={n:sub.n+1,move:{cells:m.cells,hold:used,tspin:false,key:m.key,prev:m.prev}}}}
    memo.set(key,res);return res};
-  const r=dfs(b,cur,held,0,rem),need=Math.min(rem.length,4);
+  const r=dfs(b,cur,held,0,rem),need=Math.min(rem.length,v.name=='dpc'?3:4);
   if(r.n>=need){const score=r.n*10-rem.length;if(!best||score>best.score)best={score,move:{...r.move,name:v.name}}}}
  return best&&best.move}
 // パフェ探索: 見えているミノだけで4段以内のパフェを探す
@@ -166,3 +169,51 @@ function renEval(b){let holes=0,left=0,res=0;
  for(let x=0;x<10;x++){let seen=false;for(let y=0;y<24;y++){const f=b[y]>>x&1;if(f){seen=true;if(x<6)left++;else res++}else if(seen&&x<6)holes++}}
  const hs=[0,1,2,3,4,5].map(x=>{const y=b.findIndex(r=>r>>x&1);return y<0?0:24-y});let bump=0;for(let i=1;i<6;i++)bump+=Math.abs(hs[i]-hs[i-1]);
  return readyRows(b)*5+left*1.5-holes*14-bump*1.5-Math.abs(res-3)*6}
+// 4段パフェ探索。見えないミノは7種1巡の残りから何通りも想定し、成功しやすい手を選ぶ
+const PCM={}; // ミノごとの向き(下の段がy=0)
+function pcShapes(p){if(PCM[p])return PCM[p];const seen=new Set(),out=[];for(const s of SHAPES[p]){
+ const mx=Math.min(...s.map(c=>c[0])),my=Math.max(...s.map(c=>c[1])),cs=s.map(([x,y])=>[x-mx,my-y]),k=cs.map(String).sort().join(';');if(seen.has(k))continue;seen.add(k);
+ const w=Math.max(...cs.map(c=>c[0]))+1,h=Math.max(...cs.map(c=>c[1]))+1,rows=Array(h).fill(0);for(const [x,y] of cs)rows[y]|=1<<x;out.push({rows,w,h,cs})}return PCM[p]=out}
+function pcReach(f,H,p){const out=[],seen=new Set();
+ pcShapes(p).forEach((m,k)=>{const fits=(x,y)=>x>=0&&x+m.w<=10&&y>=0&&m.rows.every((r,i)=>!(f[y+i]&(r<<x)));
+  const land=(x,y)=>{while(fits(x,y-1))y--;const key=k*1000+x*10+y;if(y+m.h>H||seen.has(key))return;seen.add(key);
+   out.push({mv:{x,y,m,cells:m.cs.map(([i,j])=>[x+i,23-(y+j)])}});for(const d of [-1,1])if(fits(x+d,y))land(x+d,y)}; /* 落としたあとの横滑り */
+  for(let x=0;x+m.w<=10;x++)if(fits(x,H))land(x,H)});
+ const edge=v=>Math.min(v.x,10-v.x-v.m.w);return out.sort((a,b)=>a.mv.y-b.mv.y||edge(a.mv)-edge(b.mv))}
+function pcPlace(f,H,mv){const g=f.slice(0,H);mv.m.rows.forEach((r,i)=>g[mv.y+i]|=r<<mv.x);const rest=g.filter(r=>r!=1023),n=rest.length;while(rest.length<4)rest.push(0);return [rest,n]}
+function pcOk(f,H){ // 空きマスのかたまりがすべて4の倍数か
+ const seen=f.slice(0,H);for(let y=0;y<H;y++)for(let x=0;x<10;x++){if(seen[y]>>x&1)continue;let n=0;const st=[x+y*10];seen[y]|=1<<x;
+  while(st.length){const c=st.pop(),i=c%10,j=c/10|0;n++;
+   if(i>0&&!(seen[j]>>(i-1)&1)){seen[j]|=1<<(i-1);st.push(c-1)}if(i<9&&!(seen[j]>>(i+1)&1)){seen[j]|=1<<(i+1);st.push(c+1)}
+   if(j>0&&!(seen[j-1]>>i&1)){seen[j-1]|=1<<i;st.push(c-10)}if(j<H-1&&!(seen[j+1]>>i&1)){seen[j+1]|=1<<i;st.push(c+10)}}
+  if(n%4)return false}
+ return true}
+const PCC=new Map(); // 同じ形の置き方は覚えて使い回す
+function pcNext(f,H,p){const k=f.join()+H+p;let r=PCC.get(k);
+ if(!r){r=[];for(const m of pcReach(f,H,p)){const [g,n]=pcPlace(f,H,m.mv);if(!n||pcOk(g,n))r.push([g,n])}if(PCC.size>200000)PCC.clear();PCC.set(k,r)}return r}
+function pcDFS(f,H,q,i,hold,memo,budget){
+ if(H==0)return true;if(--budget.n<0)return false;
+ const cur=q[i];if(!cur&&!hold)return false;
+ const key=f.join()+i+hold;if(memo.has(key))return false;
+ const ch=[];if(cur)ch.push([cur,hold,i+1]);
+ if(hold){if(hold!=cur&&cur)ch.push([hold,cur,i+1])}else if(q[i+1])ch.push([q[i+1],cur,i+2]);
+ for(const [p,h,j] of ch)for(const [g,n] of pcNext(f,H,p)){if(pcDFS(g,n,q,j,h,memo,budget))return true}
+ memo.add(key);return false}
+function pcSolve(rows,cur,hold,next,guess,unseen){
+ const f=[0,1,2,3].map(y=>rows[23-y]);if(rows.slice(0,20).some(r=>r))return null;
+ const filled=f.reduce((n,r)=>{while(r){r&=r-1;n++}return n},0),known=[cur,...next];
+ let H=filled?Math.max(1,f.reduce((t,r,y)=>r?y+1:t,0)):4;
+ for(;H<=4;H++){const need=(H*10-filled)/4;if(!Number.isInteger(need)||need<1)continue;
+  if(!guess&&need>known.length+(hold?1:0))continue;
+  // 見えない先のミノを想定する
+  const samples=[];for(let s=0;s<(guess&&need>=known.length?28:1);s++){const q=[...known];
+   if(guess){const bag=[...(unseen||'IJLOSTZ')];
+    while(q.length<need+2){if(!bag.length)bag.push(...'IJLOSTZ');q.push(bag.splice(Math.random()*bag.length|0,1)[0])}}samples.push(q)}
+  const cand=[];const add=(p,h,j,used)=>{for(const {mv} of pcReach(f,H,p)){const [g,n]=pcPlace(f,H,mv);if(!pcOk(g,n))continue;cand.push({mv,g,n,h,j,used,win:0})}};
+  add(cur,hold,1,false);if(hold){if(hold!=cur)add(hold,cur,1,true)}else if(next[0])add(next[0],cur,2,true);
+  let list=cand;const run=(from,to,limit)=>{for(const c of list)for(let s=from;s<to&&s<samples.length;s++)if(pcDFS(c.g,c.n,samples[s],c.j,c.h,new Set(),{n:limit}))c.win++};
+  const sorted=()=>list.sort((a,b)=>b.win-a.win||a.mv.y-b.mv.y||a.mv.x-b.mv.x);
+  run(0,4,3000);list=sorted().slice(0,12);run(4,12,8000);list=sorted().slice(0,5);run(12,28,20000);
+  const best=sorted()[0];
+  if(best&&best.win)return {hold:best.used,cells:best.mv.cells}}
+ return null}
