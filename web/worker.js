@@ -51,7 +51,7 @@ onmessage=async e=>{
   let [depth,width,miss]=LEVEL[lv];
   if(Math.random()<miss){depth=1;width=1}
   // お邪魔が多いときは、読む幅を倍にして掘り方を探す
-  if(lv>=75&&d.rows.filter(r=>[...Array(10).keys()].filter(x=>r>>x&1).length==9).length>=2)width*=2;
+  if(lv>=75&&d.garbage>=2)width*=2;
   let mv=null,name=null,note='';
   const height=r=>{const y=r.findIndex(v=>v);return y<0?0:24-y};
   if(lv>=75&&d.opp){ // 相手を読む
@@ -60,13 +60,19 @@ onmessage=async e=>{
    else if(me+d.pending+inc>=17){d.ctx.wait=false;d.ctx.push=4;note='危険なので相殺します'}
    else if((d.pending>0||inc>=4)&&me+d.pending+inc<=15){d.ctx.wait=true;d.ctx.push=0;note='相殺を外すために積んでいます'}
   }
-  if(lv>=75){mv=rustPC(wasm,d);if(mv)name='pc'}
-  if(!mv&&d.opening){mv=pcOpen(d.rows,d.cur,d.hold,d.next);if(mv)name='pc'}
-  if(!mv&&lv>=50&&!d.ctx.ren){mv=book(d.rows,d.cur,d.hold,d.next,d.book);if(mv)name=mv.name}
+  // 1) DPCの形 → 2) パフェ → 3) テンプレ
+  if(d.book=='dpc'){mv=book(d.rows,d.cur,d.hold,d.next,'dpc');if(mv)name=mv.name}
+  if(!mv&&!d.ctx.ren&&!d.ctx.wait&&(lv>=75||d.opening)){const r=pcSolve(d.rows,d.cur,d.hold,d.next,d.opening,d.bag);
+   if(r){const m=places(d.rows,r.hold?(d.hold||d.next[0]):d.cur,true).find(m=>sig(m.cells)==sig(r.cells));
+    if(m){mv={cells:r.cells,hold:r.hold,tspin:false,key:m.key,prev:m.prev};name='pc'}}}
+  if(!mv&&lv>=50&&!d.ctx.ren&&!d.ctx.wait){mv=book(d.rows,d.cur,d.hold,d.next,d.book);if(mv)name=mv.name}
+  d.ctx.room=d.pending==0&&height(d.rows)<=10&&(!d.opp||oppAttack(d.opp)<4);
   if(!mv){
    const io=new Int32Array(wasm.memory.buffer,wasm.io_ptr(),96);
    setIO(io,lv>=75?d:{...d,bag:''},depth,width);
    const h=hints[d.who];io[72]=h?1:0;if(h)h.forEach((v,i)=>io[64+i]=v);
+   io[82]=d.ctx.room?1:0;
+   io[83]=d.garbage||0;
    wasm.search();
    hints[d.who]=io[50]&&io[81]?[...io.slice(73,81)]:null;
    if(io[50]){
