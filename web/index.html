@@ -99,6 +99,7 @@ worker.onerror=e=>{running=false;msg.textContent='AIの起動に失敗しまし�
 const ask=d=>new Promise(r=>{d.id=++seq;waits[d.id]=r;worker.postMessage(d)});
 const rows=g=>g.b.map(r=>r.reduce((v,c,x)=>c?v|1<<x:v,0));
 const height=g=>{const y=g.b.findIndex(r=>r.some(c=>c));return y<0?0:24-y};
+const midHeight=g=>{const y=g.b.findIndex(r=>r.slice(3,7).some(c=>c));return y<0?0:24-y};
 async function aiTurn(id,idx){
  while(running&&id==game){const g=P[idx],you=P[1-idx];
   if(paused){await nap(30);continue}
@@ -112,8 +113,8 @@ async function aiTurn(id,idx){
    else if(g.plan=='fire'&&g.fired){g.plan=null;g.fired=false}}
   if(g.plan=='fire'&&g.ren>=0)g.fired=true;
   if(g.plan=='build'){const n=readyRows(rows(g)),chain=renSum(Math.round(n*0.75)),tet=Math.max(0,Math.floor(n/4)*5-1);
-   if(n>=(g.type=='ren'?Math.max(15,+minren.value+7):+minren.value+2)){g.plan='fire';log.textContent=`連鎖を発動: 予想 ${chain} / テトリスなら ${tet}`}
-   else if(height(g)>=18||(g.pending>0&&height(g)+g.pending>=20))g.plan=n>=3?'fire':null}
+   if(n>=(g.type=='ren'?Math.max(17,+minren.value+9):+minren.value+2)){g.plan='fire';log.textContent=`連鎖を発動: 予想 ${chain} / テトリスなら ${tet}`}
+   else if(midHeight(g)+g.pending>=16||height(g)>=21)g.plan=n>=3?'fire':null}
   if(g.plan)ctx.ren=g.plan;
   if(g.opening&&(height(g)>4||g.pending>0||(g.dpc&&height(g)==0)))g.opening=false;
   const k=(g.drawn+5)%7,seen=[g.last,...q].slice(6-k),bag=[...'IJLOSTZ'].filter(p=>!seen.includes(p)).join('');
