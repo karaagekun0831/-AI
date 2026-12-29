@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><title>テトリス 対 AI</title>
+<meta name="claude:search" content="ブラウザで遊ぶ対戦テトリス。自分とAIが並んで戦い、AIは一人で練習して学習できる。">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>
+:root{color-scheme:dark;box-sizing:border-box;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
+canvas{max-width:45vw;height:auto}#pad button{font-size:1.4rem;margin:3px;touch-action:manipulation}
+body{margin:0;background:#1d2340;color:#eef;font-family:system-ui,sans-serif;text-align:center}
+main{display:flex;justify-content:center;gap:4vw}
+canvas{background:#0f1328;border:2px solid #56609a}
+button,select{font-size:1rem;padding:6px 16px}
+</style></head>
+<h1>テトリス 対 AI</h1>
+<p><button id="start">対戦をはじめる</button>
+<label>モード <select id="mode"><option value="vs">自分 対 AI</option><option value="watch">AI 対 AI（観戦）</option></select></label>
+<label>AIの出力 <select id="level"><option value="25">25%</option><option value="50">50%</option><option value="75" selected>75%</option><option value="100">100%</option></select></label>
+<button id="pause">中断 (Esc)</button> <button id="quit">対戦をやめる</button>
+<label>AIのテンプレ <select id="tpl"><option value="auto">おまかせ</option><option value="honey">はちみつ砲</option><option value="meisou">迷走砲</option><option value="pc">パフェモード</option><option value="none">使わない</option></select></label>
+<button id="train">AIを学習させる</button> <button id="reset">学習を忘れる（3秒長押し）</button></p>
+<details><summary>操作の設定（キーコン）</summary><p id="keys"></p><p><label>横移動が連続するまで(ms) <input id="das" type="number" min="0" style="width:5em"></label> <label>連続の間隔(ms) <input id="arr" type="number" min="5" style="width:5em"></label> <label>ソフトドロップの間隔(ms) <input id="sd" type="number" min="5" style="width:5em"></label></p></details>
+<p id="log" aria-live="polite"></p>
+<p id="msg">キーは「操作の設定」で変えられます</p>
+<main><div><h2 id="name0">あなた</h2><canvas id="c0" width="400" height="550"></canvas></div>
+<div><h2>AI</h2><canvas id="c1" width="400" height="550"></canvas></div></main>
+<p id="pad"><button data-k="c">ホールド</button><button data-k="z">左回転</button><button data-k="arrowup">右回転</button><br><button data-k="arrowleft">←</button><button data-k="arrowdown">↓</button><button data-k="arrowright">→</button><button data-k=" ">落とす</button></p>
+<script src="ai.js"></script>
+<script>
+let P=[],running=false,game=0,watching=false;
+
+function player(){const g={b:Array.from({length:24},()=>Array(10).fill('')),q:[],hold:null,used:false,pending:0,b2b:false,ren:-1,sent:0};fill(g);spawn(g);return g}
+function fill(g){while(g.q.length<7){const bag=[...'IJLOSTZ'];while(bag.length)g.q.push(bag.splice(Math.random()*bag.length|0,1)[0])}}
+function spawn(g,p){if(!p){p=g.q.shift();fill(g)}g.m={p,r:0,x:3,y:2,spun:false};if(hit(g,0,3,2))over(g)}
+function hit(g,r,x,y){return SHAPES[g.m.p][r].some(([cx,cy])=>{const X=x+cx,Y=y+cy;return X<0||X>9||Y<0||Y>23||g.b[Y][X]})}
+function move(g,dx,dy){const m=g.m;if(hit(g,m.r,m.x+dx,m.y+dy))return false;m.x+=dx;m.y+=dy;m.spun=false;return true}
+function rot(g,d){const m=g.m;if(m.p=='O')return;const nr=(m.r+d+4)%4,t=m.p=='I'?IKICK:KICK;
+ for(let [i,[kx,ky]] of t[d==1?m.r:nr].entries()){if(d<0){kx=-kx;ky=-ky}
+  if(!hit(g,nr,m.x+kx,m.y-ky)){m.r=nr;m.x+=kx;m.y-=ky;m.spun=true;m.kick=i;return}}}
+function hold(g){if(g.used)return;const h=g.hold;g.hold=g.m.p;g.used=true;spawn(g,h)}
+const cellsOf=g=>SHAPES[g.m.p][g.m.r].map(([x,y])=>[x+g.m.x,y+g.m.y]);
+function drop(g){while(move(g,0,1));const m=g.m;
+ const corner=(x,y)=>x<0||x>9||y>23||!!g.b[y][x];
+ const t3=m.p=='T'&&m.spun&&[[0,0],[2,0],[0,2],[2,2]].filter(([i,j])=>corner(m.x+i,m.y+j)).length>=3;
+ const front=[[[0,0],[2,0]],[[2,0],[2,2]],[[0,2],[2,2]],[[0,0],[0,2]]][m.r].every(([i,j])=>corner(m.x+i,m.y+j));
+ const mini=t3&&!front&&m.kick!=4;
+ lock(g,cellsOf(g),m.p,t3&&!mini,mini)}
+function lock(g,cells,p,ts,mini){
+ for(const [x,y] of cells)g.b[y][x]=p;
+ const rest=g.b.filter(r=>r.some(c=>!c)),n=24-rest.length;
+  if(n)g.stun=performance.now()+(ts||n==4?650:400);
+ const gone=[];g.b.forEach((r,y)=>{if(r.every(c=>c))gone.push(y)});
+ while(rest.length<24)rest.unshift(Array(10).fill(''));g.b=rest;
+ if(n){g.ren++;const hard=ts||mini||n==4;
+  let a=(ts?n*2:[0,0,1,2,4][n])+(hard&&g.b2b?1:0)+[0,0,1,1,2,2,3,3,4,4,4,5][Math.min(g.ren,11)];
+  if(g.b.every(r=>r.every(c=>!c)))a=10;
+  const label=g.b.every(r=>r.every(c=>!c))?'ALL CLEAR':(ts||mini?'T-SPIN '+(mini?'MINI ':''):'')+['','SINGLE','DOUBLE','TRIPLE','TETRIS'][n];
+  g.fx={t:performance.now(),rows:gone,label,a,sub:[hard&&g.b2b?'B2B':'',g.ren?g.ren+' REN':''].join(' ')};
+  g.dpc=label=='ALL CLEAR';g.b2b=hard;const cut=Math.min(a,g.pending);g.pending-=cut;g.sent+=a-cut;P[1-P.indexOf(g)].pending+=a-cut}
+ else{g.ren=-1;const hole=Math.random()*10|0;
+  for(;g.pending;g.pending--){g.b.shift();g.b.push(Array.from({length:10},(_,x)=>x==hole?'':'G'))}}
+ if(cells.every(c=>c[1]<4))return over(g);
+ g.used=false;spawn(g)}
+function over(g){if(!running)return;running=false;msg.textContent=watching?'AI '+(P.indexOf(g)==0?2:1)+' の勝ち':P.indexOf(g)==0?'AIの勝ち':'あなたの勝ち！'}
+function draw(g,i){const c=document.getElementById('c'+i).getContext('2d');c.clearRect(0,0,400,550);
+ const sq=(x,y,p,s=25)=>{c.fillStyle=COLOR[p];c.fillRect(x,y,s-1,s-1)};
+ c.strokeStyle='#56609a';c.strokeRect(75,50,250,500);c.strokeRect(75,0,250,50);
+ for(let y=2;y<24;y++)for(let x=0;x<10;x++)if(g.b[y][x])sq(75+x*25,(y-2)*25,g.b[y][x]);
+ if(i==0&&!watching){const m=g.m;let gy=m.y;while(!hit(g,m.r,m.x,gy+1))gy++;
+  c.globalAlpha=.25;for(const [x,y] of SHAPES[m.p][m.r])if(gy+y>=2)sq(75+(x+m.x)*25,(gy+y-2)*25,m.p);c.globalAlpha=1}
+ if(!stunned(g))for(const [x,y] of cellsOf(g))if(y>=2)sq(75+x*25,(y-2)*25,g.m.p);
+ const mini=(p,x,y)=>p&&SHAPES[p][0].forEach(([a,b])=>sq(x+a*15,y+b*15,p,15));
+ c.fillStyle='#eef';c.fillText('HOLD',10,15);mini(g.hold,8,25);c.fillText('NEXT',340,15);
+ g.q.slice(0,5).forEach((p,k)=>mini(p,336,25+k*45));
+ for(let k=0;k<Math.min(g.pending,20);k++){c.fillStyle='#ff3b4e';c.fillRect(64,525-k*25,9,23)}
+ const f=g.fx,age=f?performance.now()-f.t:9999;
+ if(age<300){c.globalAlpha=1-age/300;c.fillStyle='#fff';for(const y of f.rows)c.fillRect(75-age/4,(y-2)*25,250+age/2,24);c.globalAlpha=1}
+ if(age<1200){c.save();c.textAlign='center';c.globalAlpha=Math.min(1,(1200-age)/300);
+  const word=(t,y,size,col)=>{c.font='bold '+size+'px system-ui';c.fillStyle=col;c.fillText(t,35,y,68)};
+  f.label.split(' ').forEach((t,k)=>word(t,130+k*18,15,'#ffe66b'));word(f.sub,200,12,'#fff');if(f.a)word('火力'+f.a,230,18,'#ff6b7a');c.restore()}
+ const tr=g.trail;if(tr&&performance.now()-tr.t<180){c.fillStyle='rgba(255,255,255,.25)';tr.from.forEach(([x,y],k)=>{if(tr.to[k][1]>y)c.fillRect(75+x*25,Math.max(0,(y-2)*25),24,(tr.to[k][1]-y)*25)})}
+ c.fillStyle='#eef';c.fillText('送った '+g.sent,10,520);c.fillText('来る '+g.pending,10,540)}
+const show=()=>P.forEach(draw);
+const nap=ms=>new Promise(r=>setTimeout(r,ms));
+let paused=false;const stunned=g=>performance.now()<(g.stun||0);
+async function sleep(ms){await nap(ms);while(running&&paused)await nap(50)}
+const worker=new Worker('worker.js'),waits={};let seq=0;
+worker.onmessage=e=>{waits[e.data.id](e.data);delete waits[e.data.id]};
+worker.onerror=e=>{running=false;msg.textContent='AIの起動に失敗しました: '+e.message};
+const ask=d=>new Promise(r=>{d.id=++seq;waits[d.id]=r;worker.postMessage(d)});
+const rows=g=>g.b.map(r=>r.reduce((v,c,x)=>c?v|1<<x:v,0));
+const height=g=>{const y=g.b.findIndex(r=>r.some(c=>c));return y<0?0:24-y};
+async function aiTurn(id,idx){
+ while(running&&id==game){const g=P[idx],you=P[1-idx];
+  if(paused||stunned(g)){await nap(30);continue}
+  const danger=height(you)>=12;
+  const risk=threat(you),ctx={wait:!danger&&g.pending>0&&height(g)+g.pending<=12, push:danger?3:g.pending>4?2:0};
+  const q=g.q.slice(0,5);
+  if(g.plan=='build'&&holesIn(rows(g))>0)g.plan=null; /* 汚くなったらやめる */
+  if(g.plan=='fire'&&g.ren>=0)g.fired=true;
+  if(+level.value>=75&&g.ren<0&&!g.opening&&tpl.value!='none'&&!g.dpc){ /* 連鎖プランを立てる */
+   if(!g.plan&&!g.opening&&g.pending==0&&risk<4&&height(g)<=2&&holesIn(rows(g))==0&&height(you)<12&&Math.random()<(g.sent?0.05:0.2)){g.plan='build';log.textContent=`AIが連鎖をねらいます: 10段積むと連鎖で約12 / そのままテトリスで約9`}
+   else if(g.plan=='fire'&&g.fired){g.plan=null;g.fired=false}}
+  if(g.plan=='fire'&&g.ren>=0)g.fired=true;
+  if(g.plan=='build'){const n=readyRows(rows(g)),chain=renSum(Math.round(n*0.75)),tet=Math.max(0,Math.floor(n/4)*5-1);
+   if((n>=10||((g.pending>0||risk>=4||height(g)>=14)&&n>=4))&&(chain>tet||g.pending>0||height(g)>=14)){g.plan='fire';log.textContent=`連鎖を発動: 予想 ${chain} / テトリスなら ${tet}`}
+   else if(height(g)>=16)g.plan=null}
+  if(g.plan)ctx.ren=g.plan;
+  if(g.opening&&(height(g)>4||g.pending>0||(g.dpc&&height(g)==0)))g.opening=false;
+  const res=await ask({rows:rows(g),cur:g.m.p,hold:g.hold,next:q,b2b:g.b2b,ren:g.ren,weights,ctx,level:level.value,opening:g.opening,
+   book:tpl.value=='none'||tpl.value=='pc'?'none':g.dpc?'dpc':tpl.value});
+  if(!running||id!=game)return;
+  if(res.error){running=false;msg.textContent='AIを読み込めません: '+res.error;return}
+  if(res.name!='pc')g.opening=false;
+  if(res.name)log.textContent=res.name=='pc'?'AIがパーフェクトクリアをねらっています':'AIのテンプレ: '+({honey:'はちみつ砲',meisou:'迷走砲',dpc:'DPC'})[res.name];
+  const mv=res.mv;if(!mv){over(g);break}
+  if(mv.hold)hold(g);
+  const path=hardPath(g,mv.cells)||mv.path;const soft=path.includes('d');
+  while(path[path.length-1]=='d')path.pop();
+  const step=Math.max(8,{25:1400,50:900,75:550,100:250}[level.value]/(path.length+3));
+  for(const act of path){await sleep(act=='d'?20:step);if(!running||id!=game)return;
+   if(act=='l')move(g,-1,0);else if(act=='r')move(g,1,0);else if(act=='d')move(g,0,1);else rot(g,act);show()}
+  await sleep(step*3);if(!running||id!=game)return;
+  if(!soft){const from=cellsOf(g);while(move(g,0,1));g.trail={t:performance.now(),from,to:cellsOf(g)}}
+  drop(g);show()}}
+function hardPath(g,cells){const start={...g.m},want=sig(cells);
+ for(const rots of [[],[1],[-1],[1,1]])for(let dx=-6;dx<=6;dx++){g.m={...start};const path=[];
+  for(const d of rots){rot(g,d);path.push(d)}
+  let fine=true;for(let i=0;i<Math.abs(dx);i++){if(!move(g,Math.sign(dx),0)){fine=false;break}path.push(dx<0?'l':'r')}
+  if(fine){while(move(g,0,1));if(sig(cellsOf(g))==want){g.m=start;return path}}}
+ g.m=start;return null}
+const begin=()=>{paused=false;pause.textContent='中断 (Esc)';stopTraining();start.blur();game++;P=[];P[0]=player();P[1]=player();running=true;watching=mode.value=='watch';name0.textContent=watching?'AI 1':'あなた';mode.blur();P.forEach(g=>g.opening=tpl.value=='pc');
+ msg.textContent=watching?'AI同士の観戦中':'対戦中';show();aiTurn(game,1);if(watching)aiTurn(game,0)};
+let last=performance.now();
+function frame(now){const dt=Math.min(100,now-last);last=now;
+ if(paused&&P.length)for(const g of P){if(g.stun>now-dt)g.stun+=dt}
+ if(running&&!watching&&!paused&&!stunned(P[0])){const g=P[0],m=g.m;
+  if(g.buf){const b=g.buf;g.buf=null;if(b.hold)hold(g);if(b.cw)rot(g,1);if(b.ccw)rot(g,-1)}if(g.cur!==m){g.cur=m;g.fall=0;g.lockT=0;g.resets=0;g.low=m.y;g.state=''}
+  if(m.y>g.low){g.low=m.y;g.resets=0}
+  const state=m.x+','+m.r;if(g.state&&g.state!=state&&g.resets<15){g.lockT=0;g.resets++}g.state=state;
+  if(hit(g,m.r,m.x,m.y+1)){g.lockT+=dt;if(g.lockT>=500)drop(g)}else{g.lockT=0;g.fall+=dt;if(g.fall>=1000){g.fall=0;move(g,0,1)}}}
+ if(P.length)show();requestAnimationFrame(frame)}
+requestAnimationFrame(frame);
+const NAMES_K={left:'左',right:'右',soft:'ソフトドロップ',hard:'ハードドロップ',cw:'右回転',ccw:'左回転',hold:'ホールド'};
+let conf={left:'ArrowLeft',right:'ArrowRight',soft:'ArrowDown',hard:'Space',cw:'ArrowUp',ccw:'KeyZ',hold:'KeyC',das:117,arr:33,sd:25},waiting=null;
+try{Object.assign(conf,JSON.parse(localStorage.getItem('keys')))}catch(e){}
+const save=()=>{try{localStorage.setItem('keys',JSON.stringify(conf))}catch(e){}};
+const ACT={left:g=>move(g,-1,0),right:g=>move(g,1,0),soft:g=>move(g,0,1),hard:drop,cw:g=>rot(g,1),ccw:g=>rot(g,-1),hold};
+const act=a=>{if(!running||watching||paused)return;const g=P[0];
+ if(stunned(g)){if(a=='cw'||a=='ccw'||a=='hold')(g.buf=g.buf||{})[a]=true;return} /* 先行回転・先行ホールド */
+ ACT[a](g);show()};
+const held={};
+const release=a=>{clearTimeout(held[a]);delete held[a]};
+function press(a){release(a);if(a=='left')release('right');if(a=='right')release('left');act(a);if(!['left','right','soft'].includes(a))return;
+ const again=()=>{act(a);held[a]=setTimeout(again,Math.max(5,a=='soft'?conf.sd:conf.arr))};held[a]=setTimeout(again,a=='soft'?conf.sd:conf.das)}
+function keyUI(){keys.innerHTML='';for(const a in NAMES_K){const b=document.createElement('button');b.textContent=NAMES_K[a]+': '+(waiting==a?'キーを押して':conf[a]);b.onclick=()=>{b.blur();waiting=a;keyUI()};keys.append(b)}
+ das.value=conf.das;arr.value=conf.arr;sd.value=conf.sd}
+addEventListener('keydown',e=>{
+ if(waiting){e.preventDefault();if(e.code!='Escape'){for(const a in NAMES_K)if(conf[a]==e.code)conf[a]=conf[waiting];conf[waiting]=e.code;save()}waiting=null;keyUI();return}
+ const a=Object.keys(NAMES_K).find(a=>conf[a]==e.code);if(a&&running&&!watching){e.preventDefault();if(!e.repeat)press(a)}},true);
+addEventListener('keyup',e=>{for(const a in NAMES_K)if(conf[a]==e.code)release(a)});
+addEventListener('blur',()=>Object.keys(held).forEach(release));
+das.onchange=()=>{conf.das=+das.value;save()};arr.onchange=()=>{conf.arr=+arr.value;save()};
+sd.onchange=()=>{conf.sd=+sd.value;save()};
+function setPause(v){if(!running)return;paused=v;pause.textContent=v?'再開 (Esc)':'中断 (Esc)';msg.textContent=v?'中断中':watching?'AI同士の観戦中':'対戦中';Object.keys(held).forEach(release)}
+pause.onclick=()=>{pause.blur();setPause(!paused)};
+quit.onclick=()=>{quit.blur();if(!running)return;setPause(false);running=false;game++;msg.textContent='対戦をやめました'};
+addEventListener('keydown',e=>{if(e.code=='Escape'&&!waiting&&!e.repeat)setPause(!paused)});
+addEventListener('blur',()=>setPause(true));
+keyUI();
+let weights=[...DEFAULT];
+try{const v=JSON.parse(localStorage.getItem('weights'));if(v&&v.length==10)weights=v}catch(e){}
+function bags(len){const q=[];while(q.length<len){const bag=[...'IJLOSTZ'];while(bag.length)q.push(bag.splice(Math.random()*bag.length|0,1)[0])}return q}
+function playSolo(w,q){let b=Array(24).fill(0),h=null,i=0,bb=false,rn=-1,total=0;
+ for(let t=0;t<150;t++){const cur=q[i++],m=think(b,cur,h,[q[i]],bb,rn,w,1,1,false);if(!m)return total+t*0.1;
+  if(m.hold){if(!h)i++;h=cur}let n,a;[b,n]=aLock(b,m.cells);[a,bb,rn]=attack(n,m.tspin,bb,rn,b);total+=a;
+  if(t%15==14){const g=1023^(1<<(Math.random()*10|0));b=b.slice(2).concat([g,g])}}
+ return total+15}
+let training=0;
+function stopTraining(){training++;train.textContent='AIを学習させる';train.dataset.on=''}
+train.onclick=()=>{train.blur();if(train.dataset.on){stopTraining();return}
+ running=false;msg.textContent='学習中（対戦は止めています）';train.dataset.on='1';train.textContent='学習を止める';
+ const id=++training;let mean=[...weights],std=mean.map(v=>Math.abs(v)*0.5+0.3),gen=1,group,fit,q;
+ const step=()=>{if(id!=training)return;
+  if(!group){group=[mean];fit=[];q=bags(320);
+   while(group.length<20)group.push(mean.map((m,k)=>m+std[k]*Math.sqrt(-2*Math.log(1-Math.random()))*Math.cos(6.283*Math.random())))}
+  fit.push(playSolo(group[fit.length],q));
+  log.textContent=`世代${gen}を練習中 ${fit.length}/20`+(gen>1?`（前の世代の最高点 ${train.dataset.best}）`:'');
+  if(fit.length==20){const top=fit.map((f,k)=>k).sort((a,b)=>fit[b]-fit[a]).slice(0,5).map(k=>group[k]);
+   mean=mean.map((_,k)=>top.reduce((s,w)=>s+w[k],0)/5);
+   std=mean.map((m,k)=>Math.sqrt(top.reduce((s,w)=>s+(w[k]-m)**2,0)/5)+0.05);
+   weights=mean;train.dataset.best=Math.max(...fit).toFixed(1);gen++;group=null;
+   try{localStorage.setItem('weights',JSON.stringify(mean))}catch(e){}}
+  setTimeout(step,0)};step()};
+const doReset=()=>{stopTraining();weights=[...DEFAULT];try{localStorage.removeItem('weights')}catch(e){}log.textContent='最初の強さに戻しました'};
+const PAD={c:'hold',z:'ccw',arrowup:'cw',arrowleft:'left',arrowdown:'soft',arrowright:'right',' ':'hard'};
+function longPress(btn,need,fn){let t=null;const label=()=>btn.textContent;let old;
+ const cancel=()=>{if(t){clearTimeout(t);t=null;btn.textContent=old}};
+ btn.addEventListener('pointerdown',()=>{if(!need()){fn();return}old=label();btn.textContent='そのまま押し続けて…';t=setTimeout(()=>{t=null;btn.textContent=old;fn()},3000)});
+ ['pointerup','pointerleave','pointercancel','blur'].forEach(e=>btn.addEventListener(e,cancel))}
+longPress(reset,()=>true,doReset);
+longPress(start,()=>running,()=>{start.blur();begin()});
+document.querySelectorAll('#pad button').forEach(b=>b.onclick=()=>{b.blur();act(PAD[b.dataset.k])});
+level.onchange=()=>level.blur();
+tpl.onchange=()=>tpl.blur();
+</script></html>
