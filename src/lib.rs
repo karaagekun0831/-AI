@@ -328,7 +328,7 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
                 // 消したあとに下穴が増える(埋まる)手は避ける
                 if l > 0 && holes(&nb).0 > holes(&n.b).0 { rew -= 6.0; }
                 // 掘りREN: お邪魔があるときは、消しをつなげるほど高く評価する
-                if c.dig && l > 0 { rew += (ren + 1) as f32 * 4.0; }
+                if c.dig && l > 0 { rew += (ren + 1) as f32 * 4.0 + af * 2.5; } // 掘りながら火力も出す
                 if p == T {
                     if m.tspin && l > 0 { rew += 5.0 * l as f32 - holes(&nb).0 * 1.5 + well(&nb) * 1.5; }
                     else { rew += w[9] - 4.0; }
