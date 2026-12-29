@@ -122,7 +122,7 @@ async function aiTurn(id,idx){
   while(running&&id==game&&(paused||stunned(g)))await nap(16);
   if(!running||id!=game)return;
   if(res.name!='pc')g.opening=false;
-  if(res.name)log.textContent=res.name=='pc'?'AIがパーフェクトクリアをねらっています':'AIのテンプレ: '+({honey:'はちみつ砲',meisou:'迷走砲',dpc:'DPC'})[res.name];
+  if(res.name)log.textContent=res.name=='pc'?'AIがパーフェクトクリアをねらっています':'AIのテンプレ: '+({honey:'はちみつ砲',meisou:'迷走砲',dpc:'DPC',mid:'中盤の形'})[res.name];
   if(res.note)log.textContent=res.note;
   const mv=res.mv;if(!mv){over(g);break}
   const want=pieceOf(mv.cells);
