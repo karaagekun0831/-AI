@@ -57,31 +57,32 @@ fn places(b: &Board, p: usize) -> Vec<Place> {
     let masks: [Mask; 4] = [mask(&shapes[0]), mask(&shapes[1]), mask(&shapes[2]), mask(&shapes[3])];
     let mut out: Vec<Place> = Vec::with_capacity(64);
     if hit(b, &masks[0], 3, 2) { return out; }
-    let id = |r: usize, x: i32, y: i32, s: bool| ((((y + 4) * 16 + x + 4) as usize * 4 + r) * 2) + s as usize;
-    let mut seen = vec![false; 32 * 16 * 8];
-    let mut stack = vec![(0usize, 3i32, 2i32, false)];
-    seen[id(0, 3, 2, false)] = true;
+    let id = |r: usize, x: i32, y: i32, s: u8| ((((y + 4) * 16 + x + 4) as usize * 4 + r) * 3) + s as usize;
+    let mut seen = vec![false; 32 * 16 * 12];
+    let mut stack = vec![(0usize, 3i32, 2i32, 0u8)];
+    seen[id(0, 3, 2, 0)] = true;
     while let Some((r, x, y, spun)) = stack.pop() {
-        let mut next: [Option<(usize, i32, i32, bool)>; 5] = [None; 5];
-        if !hit(b, &masks[r], x - 1, y) { next[0] = Some((r, x - 1, y, false)); }
-        if !hit(b, &masks[r], x + 1, y) { next[1] = Some((r, x + 1, y, false)); }
+        let mut next: [Option<(usize, i32, i32, u8)>; 5] = [None; 5];
+        if !hit(b, &masks[r], x - 1, y) { next[0] = Some((r, x - 1, y, 0)); }
+        if !hit(b, &masks[r], x + 1, y) { next[1] = Some((r, x + 1, y, 0)); }
         if !hit(b, &masks[r], x, y + 1) {
-            next[2] = Some((r, x, y + 1, false));
+            next[2] = Some((r, x, y + 1, 0));
         } else {
             let mut cells = shapes[r];
             for c in cells.iter_mut() { *c = (c.0 + x, c.1 + y); }
             cells.sort_unstable();
             let corners = [(0,0),(2,0),(0,2),(2,2)].iter().filter(|&&(i,j)| filled(b, x+i, y+j)).count();
-            let tspin = p == T && spun && corners >= 3;
+            let front = [[(0,0),(2,0)], [(2,0),(2,2)], [(0,2),(2,2)], [(0,0),(0,2)]][r].iter().all(|&(i,j)| filled(b, x+i, y+j));
+            let tspin = p == T && spun > 0 && corners >= 3 && (front || spun == 2);
             if !out.iter().any(|o| o.cells == cells && o.tspin == tspin) { out.push(Place { cells, tspin }); }
         }
         if p != 3 {
             for (slot, d) in [(3usize, 1i32), (4, -1)] {
                 let nr = ((r as i32 + d + 4) % 4) as usize;
                 let table = if p == 0 { &IKICK } else { &KICK };
-                for &(kx, ky) in table[if d == 1 { r } else { nr }].iter() {
+                for (k, &(kx, ky)) in table[if d == 1 { r } else { nr }].iter().enumerate() {
                     let (kx, ky) = if d == 1 { (kx, ky) } else { (-kx, -ky) };
-                    if !hit(b, &masks[nr], x + kx, y - ky) { next[slot] = Some((nr, x + kx, y - ky, true)); break; }
+                    if !hit(b, &masks[nr], x + kx, y - ky) { next[slot] = Some((nr, x + kx, y - ky, if k == 4 { 2 } else { 1 })); break; }
                 }
             }
         }
@@ -294,7 +295,9 @@ fn ren_score(b: &Board, lines: i32, ren: i32, fire: bool) -> f32 {
     let balance = (h[0] + h[1] + h[2] - h[7] - h[8] - h[9]).abs();
     if fire { return (ren + 1) as f32 * 30.0 + ready * 4.0 - off * 6.0; }
     let floating: u32 = b[..22].iter().map(|r| (r & 120).count_ones()).sum();
-    let shape = bump as f32 * 1.5 + balance as f32 * 0.7 + floating as f32 * 10.0;
+    let low = (b[23] >> 3) & 15; // 中央4マスの一番下
+    let split = low != 0 && { let t = low >> low.trailing_zeros(); t & (t + 1) != 0 };
+    let shape = if split { 15.0 } else { 0.0 } + bump as f32 * 1.5 + balance as f32 * 0.7 + floating as f32 * 10.0;
     let mut left = [0u32; 24];
     for y in 0..24 { left[y] = b[y] & 903 | 120; }
     let cells: u32 = b.iter().map(|r| (r & 903).count_ones()).sum();
@@ -337,6 +340,11 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
             if c.ren == 0 && !c.dig && l > 0 { rew -= (holes(&nb).0 - holes(&n.b).0).max(0.0) * 5.0; }
             if c.ren == 0 && !c.dig && m.tspin && l == 1 { rew -= 4.0; }
             if c.ren == 0 && !c.dig && l > 0 && n.b2b && !b2b && nb.iter().filter(|&&r| r != 0).count() < 14 { rew -= 14.0; }
+            if c.ren == 0 && !c.dig && l >= 1 && l <= 3 && !m.tspin && nb.iter().any(|&r| r != 0)
+                && n.b.iter().filter(|&&r| r != 0).count() < 13 {
+                let better = well(&nb) > well(&n.b) || (tslot(&nb).0 >= 11.0 && tslot(&n.b).0 < 11.0);
+                if !better { rew -= 120.0; }
+            }
             // 連鎖の発動中は、消せる手があるかぎり消し続ける
             if c.ren == 2 { rew += if l > 0 { 100.0 } else { -300.0 }; }
             if n.first.is_none() {
