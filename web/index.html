@@ -31,7 +31,7 @@ let P=[],running=false,game=0,watching=false;
 
 function player(){const g={b:Array.from({length:24},()=>Array(10).fill('')),q:[],hold:null,used:false,pending:0,b2b:false,ren:-1,sent:0};fill(g);spawn(g);return g}
 function fill(g){while(g.q.length<7){const bag=[...'IJLOSTZ'];while(bag.length)g.q.push(bag.splice(Math.random()*bag.length|0,1)[0])}}
-function spawn(g,p){if(!p){p=g.q.shift();fill(g);g.drawn=(g.drawn||0)+1;g.last=p}g.m={p,r:0,x:3,y:2,spun:false};if(hit(g,0,3,2))over(g)}
+function spawn(g,p){if(!p){p=g.q.shift();fill(g);g.drawn=(g.drawn||0)+1;g.last=p}g.m={p,r:0,x:3,y:2,spun:false};if(hit(g,0,3,2))over(g,'次のミノが出る場所がふさがった')}
 function hit(g,r,x,y){return SHAPES[g.m.p][r].some(([cx,cy])=>{const X=x+cx,Y=y+cy;return X<0||X>9||Y<0||Y>23||g.b[Y][X]})}
 function move(g,dx,dy){const m=g.m;if(hit(g,m.r,m.x+dx,m.y+dy))return false;m.x+=dx;m.y+=dy;m.spun=false;return true}
 function rot(g,d){const m=g.m;if(m.p=='O')return;const nr=(m.r+d+4)%4,t=m.p=='I'?IKICK:KICK;
@@ -61,12 +61,12 @@ function lock(g,cells,p,ts,mini){
   g.dpc=label=='ALL CLEAR';g.b2b=hard;const cut=Math.min(a,g.pending);g.pending-=cut;g.sent+=a-cut;P[1-P.indexOf(g)].pending+=a-cut}
  else{g.ren=-1;const hole=Math.random()*10|0;
   for(;g.pending;g.pending--){g.b.shift();g.b.push(Array.from({length:10},(_,x)=>x==hole?'':'G'))}}
- if(cells.every(c=>c[1]<4))return over(g);
+ if(!n&&cells.every(c=>c[1]<4))return over(g,'赤い線より上にミノを置いた');
  g.used=false;spawn(g)}
-function over(g){if(!running)return;running=false;msg.textContent=watching?'AI '+(P.indexOf(g)==0?2:1)+' の勝ち':P.indexOf(g)==0?'AIの勝ち':'あなたの勝ち！'}
+function over(g,why){if(!running)return;running=false;g.lost=why||'置ける場所がない';msg.textContent=g.lost+' → '+watching?'AI '+(P.indexOf(g)==0?2:1)+' の勝ち':P.indexOf(g)==0?'AIの勝ち':'あなたの勝ち！'}
 function draw(g,i){const c=document.getElementById('c'+i).getContext('2d');c.clearRect(0,0,400,550);
  const sq=(x,y,p,s=25)=>{c.fillStyle=COLOR[p];c.fillRect(x,y,s-1,s-1)};
- c.strokeStyle='#56609a';c.strokeRect(75,50,250,500);c.strokeRect(75,0,250,50);
+ c.strokeStyle='#56609a';c.strokeRect(75,50,250,500);c.strokeRect(75,0,250,50);c.fillStyle='#ff3b4e';c.fillRect(75,49,250,2);
  const prog=g.old&&stunned(g)?(performance.now()-g.clearAt)/(g.stun-g.clearAt):1,anim=prog<0.75,board=anim?g.old:g.b;
  for(let y=2;y<24;y++)for(let x=0;x<10;x++)if(board[y][x]){const hit=anim&&g.gone.includes(y);if(!hit||Math.abs(x-4.5)<5*(1-prog/0.75))sq(75+x*25,(y-2)*25,board[y][x])}
  if(anim)for(const y of g.gone){c.fillStyle=`rgba(255,255,255,${0.8*(1-prog)})`;c.fillRect(75,(y-2)*25,250,24);for(let k=0;k<14;k++){c.fillStyle=COLOR['IOTSZJL'[k%7]];c.fillRect(200+Math.cos(k*2.4)*prog*190,(y-2)*25+12+Math.sin(k*2.4)*prog*90+prog*prog*80,5,5)}}
@@ -83,6 +83,7 @@ function draw(g,i){const c=document.getElementById('c'+i).getContext('2d');c.cle
   const word=(t,y,size,col)=>{c.font='bold '+size+'px system-ui';c.fillStyle=col;c.fillText(t,35,y,68)};
   f.label.split(' ').forEach((t,k)=>word(t,130+k*18,15,'#ffe66b'));word(f.sub,200,12,'#fff');if(f.a)word('火力'+f.a,230,18,'#ff6b7a');c.restore()}
  const tr=g.trail;if(tr&&performance.now()-tr.t<180){c.fillStyle='rgba(255,255,255,.25)';tr.from.forEach(([x,y],k)=>{if(tr.to[k][1]>y)c.fillRect(75+x*25,Math.max(0,(y-2)*25),24,(tr.to[k][1]-y)*25)})}
+ if(g.lost){c.save();c.font='bold 26px system-ui';c.textAlign='center';c.fillStyle='rgba(15,19,40,.85)';c.fillRect(75,220,250,50);c.fillStyle='#ff6b7a';c.fillText('LOSE',200,254);c.restore()}
  c.fillStyle='#eef';c.fillText('送った '+g.sent,10,520);c.fillText('来る '+g.pending,10,540)}
 const show=()=>P.forEach(draw);
 const nap=ms=>new Promise(r=>setTimeout(r,ms));
