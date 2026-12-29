@@ -50,13 +50,15 @@ onmessage=async e=>{
   const d=e.data,wasm=await ready,lv=+d.level;
   let [depth,width,miss]=LEVEL[lv];
   if(Math.random()<miss){depth=1;width=1}
+  // お邪魔が多いときは、読む幅を倍にして掘り方を探す
+  if(lv>=75&&d.rows.filter(r=>[...Array(10).keys()].filter(x=>r>>x&1).length==9).length>=2)width*=2;
   let mv=null,name=null,note='';
   const height=r=>{const y=r.findIndex(v=>v);return y<0?0:24-y};
   if(lv>=75&&d.opp){ // 相手を読む
    const inc=oppAttack(d.opp),me=height(d.rows);
    if(rustPC(wasm,d.opp)){d.ctx.push=8;d.ctx.wait=false;note='相手のパフェを邪魔します'}
    else if(me+d.pending+inc>=17){d.ctx.wait=false;d.ctx.push=4;note='危険なので相殺します'}
-   else if(d.pending>0){d.ctx.wait=true;note='ぎりぎりまで受けます'}
+   else if((d.pending>0||inc>=4)&&me+d.pending+inc<=15){d.ctx.wait=true;d.ctx.push=0;note='相殺を外すために積んでいます'}
   }
   if(lv>=75){mv=rustPC(wasm,d);if(mv)name='pc'}
   if(!mv&&d.opening){mv=pcOpen(d.rows,d.cur,d.hold,d.next);if(mv)name='pc'}
