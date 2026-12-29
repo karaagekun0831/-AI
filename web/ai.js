@@ -1,0 +1,159 @@
+const BASE={I:'01 11 21 31',J:'00 01 11 21',L:'20 01 11 21',O:'10 20 11 21',S:'10 20 01 11',T:'10 01 11 21',Z:'00 10 11 21'};
+const COLOR={I:'#3dd6e8',J:'#4d6bff',L:'#ff9b33',O:'#ffd93d',S:'#55d66b',T:'#b65cff',Z:'#ff5468',G:'#8a8fa8'};
+const SHAPES={};
+for(const p in BASE){let s=BASE[p].split(' ').map(a=>[+a[0],+a[1]]);SHAPES[p]=[s];const n=p=='I'?4:3;
+ for(let i=0;i<3;i++){if(p!='O')s=s.map(([x,y])=>[n-1-y,x]);SHAPES[p].push(s)}}
+const K=s=>s.split(' ').map(a=>a.split(',').map(Number));
+const KICK=['0,0 -1,0 -1,1 0,-2 -1,-2','0,0 1,0 1,-1 0,2 1,2','0,0 1,0 1,1 0,-2 1,-2','0,0 -1,0 -1,-1 0,2 -1,2'].map(K);
+const IKICK=['0,0 -2,0 1,0 -2,-1 1,2','0,0 -1,0 2,0 -1,2 2,-1','0,0 2,0 -1,0 2,1 -1,-2','0,0 1,0 -2,0 1,-2 -2,1'].map(K);
+const DEFAULT=[-0.5,-4,-0.6,-0.4,-0.3,-0.3,3,-0.8,1.5,-2];
+function aHit(b,p,r,x,y){for(const [cx,cy] of SHAPES[p][r]){const X=x+cx,Y=y+cy;if(X<0||X>9||Y<0||Y>23||b[Y]>>X&1)return true}return false}
+function places(b,p,full){const out=new Map();if(aHit(b,p,0,3,2))return [];
+ const filled=(x,y)=>x<0||x>9||y>23||(b[y]>>x&1);
+ const prev=new Map();const add=(r,x,y,spun,key)=>{const cells=SHAPES[p][r].map(([i,j])=>[x+i,y+j]);
+  const tspin=p=='T'&&spun&&[[0,0],[2,0],[0,2],[2,2]].filter(([i,j])=>filled(x+i,y+j)).length>=3;
+  out.set(cells.map(c=>c[1]*10+c[0]).sort((a,b)=>a-b)+':'+tspin,{cells,tspin,key,prev})};
+ if(!full){for(let r=0;r<(p=='O'?1:4);r++)for(let x=-2;x<10;x++){let y=2;if(aHit(b,p,r,x,y))continue;while(!aHit(b,p,r,x,y+1))y++;add(r,x,y,false)}return [...out.values()]}
+ const seen=new Set(),stack=[];
+ const id=(r,x,y,s)=>((((y*16+x+3)*4)+r)*2)+(s?1:0);let from=null,head=0;
+ const push=(r,x,y,s,act)=>{const k=id(r,x,y,s);if(!seen.has(k)){seen.add(k);stack.push([r,x,y,s]);if(from!==null)prev.set(k,[from,act])}};
+ push(0,3,2,false);
+ while(head<stack.length){const [r,x,y,s]=stack[head++];from=id(r,x,y,s);
+  for(const d of [-1,1])if(!aHit(b,p,r,x+d,y))push(r,x+d,y,false,d<0?'l':'r');
+  if(!aHit(b,p,r,x,y+1))push(r,x,y+1,false,'d');else add(r,x,y,s,from);
+  if(p!='O')for(const d of [1,-1]){const nr=(r+d+4)%4,t=p=='I'?IKICK:KICK;
+   for(let [kx,ky] of t[d==1?r:nr]){if(d<0){kx=-kx;ky=-ky}if(!aHit(b,p,nr,x+kx,y-ky)){push(nr,x+kx,y-ky,true,d);break}}}}
+ return [...out.values()]}
+function aLock(b,cells){b=b.slice();for(const [x,y] of cells)b[y]|=1<<x;const rest=b.filter(r=>r!=1023),n=24-rest.length;return [Array(n).fill(0).concat(rest),n]}
+function attack(n,ts,b2b,ren,b){if(!n)return [0,b2b,-1];ren++;const hard=ts||n==4;
+ let a=(ts?n*2:[0,0,1,2,4][n])+(hard&&b2b?1:0)+[0,0,1,1,2,2,3,3,4,4,4,5][Math.min(ren,11)];
+ if(b.every(r=>!r))a=10;return [a,hard,ren]}
+function tslot(b){let best={v:0,b};const bits=v=>{let c=0;while(v){v&=v-1;c++}return c};
+ for(let y=1;y<22;y++)for(let x=0;x<8;x++){const s=7<<x,c=2<<x,a=b[y+1],d=b[y+2];
+  if(a&s||d&c||!(d>>x&1)||!(d>>(x+2)&1)||b[y]&c)continue;const L=b[y]>>x&1,R=b[y]>>(x+2)&1;
+  if(L&&R)continue;if((L||R)&&b[y-1]>>(L?x+2:x)&1)continue;
+  const fill=(bits(a)+bits(d))/16;let v,nb=b;
+  if(L||R){const [f,n]=aLock(b,[[x,y+1],[x+1,y+1],[x+2,y+1],[x+1,y+2]]);v=n==2?11:fill*fill*7;nb=f}else v=fill*fill*3;
+  if(v>best.v)best={v,b:nb}}
+ return best}
+function tst(b){ // 3段そろいかけのときだけ、実際にTが回し入れできるか調べる
+ if(b.filter(r=>{let c=0;while(r){r&=r-1;c++}return c>=8}).length<3)return 0;
+ return places(b,'T',true).some(m=>m.tspin&&aLock(b,m.cells)[1]==3)?14:0}
+function renScore(b,l,rn,mode){return mode=='fire'?(rn+1)*30+fireEval(b):renEval(b)-(l?25:0)}
+function well(b){ // テトリス用にそろった段を高く評価する
+ let col=0,n=0;for(let y=23;y>=0&&n<4;y--){const e=1023^b[y];if(!e||e&(e-1))break;if(col&&e!=col)break;col=e;n++}return n*2}
+function threat(o){const b=o.b.map(r=>r.reduce((v,c,x)=>c?v|1<<x:v,0));return Math.max(well(b)/2,tslot(b).v>=11?4:0,o.ren>=1?4:0)}
+const holesIn=b=>{let n=0,above=0;for(const r of b){let v=above&~r&63;while(v){v&=v-1;n++}above|=r}return n};
+function pcOpen(b,cur,held,next){ // 最初は4段以内に穴なく積み、残りはパフェ探索にまかせる
+ const score=b=>{let sc=0;const seen=new Set();for(let y=0;y<24;y++)for(let x=0;x<10;x++){const f=b[y]>>x&1;if(f){if(y<20)return -1e9;sc+=10-x}
+   else if(y>=20&&!seen.has(y*10+x)){let n=0;const st=[[x,y]];seen.add(y*10+x);while(st.length){const [i,j]=st.pop();n++;for(const [p,q] of [[i+1,j],[i-1,j],[i,j+1],[i,j-1]])if(p>=0&&p<10&&q>=20&&q<24&&!(b[q]>>p&1)&&!seen.has(q*10+p)){seen.add(q*10+p);st.push([p,q])}}if(n%4)sc-=200}}
+  return sc};
+ let beam=[{b,c:cur,h:held,i:0,first:null,s:0}],best=null;
+ for(let d=0;d<4;d++){const out=[];for(const n of beam){if(!n.c)continue;const ch=[[n.c,n.h,n.i,false]];
+   if(n.h)ch.push([n.h,n.c,n.i,true]);else if(n.i<next.length)ch.push([next[n.i],n.c,n.i+1,true]);
+   for(const [p,nh,ni,used] of ch)for(const m of places(n.b,p,true)){if(m.cells.some(c=>c[1]<20))continue;const [nb,l]=aLock(n.b,m.cells);if(l)continue;
+    const s=score(nb);if(s>-100)out.push({b:nb,c:next[ni],h:nh,i:ni+1,s,first:n.first||{cells:m.cells,hold:used,tspin:false,key:m.key,prev:m.prev}})}}
+  if(!out.length)break;out.sort((a,b)=>b.s-a.s);beam=out.slice(0,12);best=beam[0].first}
+ return best}
+function shape(b,w){const h=[];let holes=0,cov=0;
+ for(let x=0;x<10;x++){h[x]=0;let d=0;for(let y=0;y<24;y++){if(b[y]>>x&1){if(!h[x])h[x]=24-y;d++}else if(h[x]){holes++;cov+=d}}}
+ const well=h.indexOf(Math.min(...h)),hs=h.filter((v,x)=>x!=well),mx=Math.max(...h);
+ let bump=0;for(let i=1;i<hs.length;i++)bump+=Math.abs(hs[i]-hs[i-1]);
+ let trans=0;for(let y=24-mx;y<24;y++){const v=(b[y]<<1)|1|2048;let t=(v^(v>>1))&2047;while(t){t&=t-1;trans++}}
+ return w[0]*h.reduce((a,c)=>a+c,0)+w[1]*holes+w[2]*cov+w[3]*bump+w[4]*Math.max(0,mx-10)**2+w[5]*trans}
+function think(board,cur,held,next,b2b,ren,w,depth,width,full,ctx){
+ let beam=[{rew:0,b:board,c:cur,h:held,i:0,bb:b2b,rn:ren,first:null}],best=null;
+ for(let d=0;d<depth;d++){const out=[];
+  for(const n of beam){if(!n.c)continue;const ch=[[n.c,n.h,n.i,false]];
+   if(n.h)ch.push([n.h,n.c,n.i,true]);else if(n.i<next.length)ch.push([next[n.i],n.c,n.i+1,true]);
+   for(const [p,nh,ni,used] of ch)for(const m of places(n.b,p,full)){
+    if(m.cells.every(c=>c[1]<4))continue;
+    const [nb,l]=aLock(n.b,m.cells),[a,bb,rn]=attack(l,m.tspin,n.bb,n.rn,nb);
+    let rew=n.rew+(ctx&&ctx.ren?0:w[6]*a*0.8+(l==4?4:0)-(l&&l<4&&!m.tspin&&nb.filter(r=>r).length<13?5:0))+w[6]*a+(l&&!a?w[7]:0);if(p=='T'&&!(ctx&&ctx.ren)){if(m.tspin&&l)rew+=5*l;else rew+=w[9]-4}
+    const slot=tslot(nb),second=slot.v>=11?tslot(slot.b).v*0.5:0;
+    if(!n.first&&ctx){if(ctx.wait&&l&&!m.tspin)rew-=6;rew+=a*ctx.push}
+    out.push({score:rew+(ctx&&ctx.ren?renScore(nb,l,rn,ctx.ren):shape(slot.b,w)+slot.v+second+(!n.first&&!l?tst(nb):0)+(slot.v>=11?tst(slot.b)*0.6:0)+well(nb))+(bb?w[8]:0)+(nh=='T'&&!(ctx&&ctx.ren)?3:0),rew,b:nb,c:next[ni],h:nh,i:ni+1,bb,rn,first:n.first||{cells:m.cells,hold:used,tspin:m.tspin,key:m.key,prev:m.prev,n:l}})}}
+  if(!out.length)break;out.sort((x,y)=>y.score-x.score);beam=out.slice(0,width);best=beam[0].first}
+ return best}
+const HONEY1='-ss-------/ssl----t--/lll-zzttoo/iiii-zztoo';
+const MEI1=['i---------/ils-t--j--/ilsstt-joo/illst-jjoo','i------zz-/ils-t--jzz/ilsstt-joo/illst-jjoo'];
+const BOOKS={honey:[HONEY1,
+ 'iiii------/JJss--jj--/Jss---jlll/Jcc-zzjloo/ccc--zzcoo/ccc-cccccc/cccc-ccccc',
+ 'iiii------/JJss--lj--/Jss---ljjj/Jcc-zzlloo/ccc--zzcoo/ccc-cccccc/cccc-ccccc',
+ 'iiii------/jjss--oo--/jss---oolJ/jcc-zzlllJ/ccc--zzcJJ/ccc-cccccc/cccc-ccccc',
+ 'illl------/ilss--jj--/iss---jooJ/icc-zzjooJ/ccc--zzcJJ/ccc-cccccc/cccc-ccccc',
+ 'ijjj------/iooj--ls--/ioo---lssJ/icc-zzllsJ/ccc--zzcJJ/ccc-cccccc/cccc-ccccc',
+ '--------oo/i-------oo/i-ss--l-jj/iss---l-jJ/icc-zzlljJ/ccc--zzcJJ/ccc-cccccc/cccc-ccccc'],
+ meisou:[...MEI1,
+ '------ooji/s--z--ooji/sszz---jji/cszlllUcci/ccclcUUccc/ccccccUccc/ccccc-cccc',
+ '-jj-------/-js------i/-jss--zz-i/-oos---zzi/coolllUcci/ccclcUUccc/ccccccUccc/ccccc-cccc',
+ '-joo-----i/-joo--zz-i/jjss---zzi/csslllUZZi/ccclcUUcZZ/ccccccUccc/ccccc-cccc',
+ '--------jj/--s-----ji/--ss--zzji/-oos---zzi/coolllUcci/ccclcUUccc/ccccccUccc/ccccc-cccc']};
+function parse(d,mirror){const base=[],at={},rows=d.split('/');
+ rows.forEach((row,i)=>{const y=24-rows.length+i,cs=[...row];if(mirror)cs.reverse();
+  cs.forEach((c,x)=>{if(c=='-'||c=='U')return;if(c=='c'){base.push([x,y]);return}
+   if(mirror)c=c.replace(/[jlszJLSZ]/,m=>({j:'l',l:'j',s:'z',z:'s',J:'L',L:'J',S:'Z',Z:'S'})[m]);at[x+','+y]=c})});
+ const pieces=[];
+ for(const k in at){const c=at[k];if(!c)continue;const comp=[],st=[k];at[k]=null;
+  while(st.length){const [x,y]=st.pop().split(',').map(Number);comp.push([x,y]);
+   for(const n of [[x+1,y],[x-1,y],[x,y+1],[x,y-1]].map(String))if(at[n]==c){at[n]=null;st.push(n)}}
+  if(comp.length!=4)return null;pieces.push({p:c.toUpperCase(),cells:comp})}
+ return {base,pieces}}
+BOOKS.dpc=['-------s--/-------ssi/llljjUUUsi/loojzzUooi/-ooj-zzooi','-------j--/-------jjj/siiiiUUUll/ssoozzUool/-soo-zzool',
+ '----z-----/i--zz-----/ioozUUUjjj/ioossUlooj/i-ssllloo-','-----l----/---lll----/sUUUzjiiii/ssUzzjjjoo/-s-ziiiioo',
+ '-----oo--i/-----oo--i/szzUUUjjji/sszzUlllji/-s---lIIII'];
+const VARIANTS=[];
+for(const name in BOOKS)for(const d of BOOKS[name])for(const m of [false,true]){const v=parse(d,m);if(v)VARIANTS.push({name,...v})}
+const full=(b,[x,y])=>b[y]>>x&1;
+const sig=cells=>cells.map(c=>c[1]*10+c[0]).sort((a,b)=>a-b).join();
+function book(b,cur,held,next,which){
+ if(which=='none')return null;
+ const count=b.reduce((n,r)=>{while(r){r&=r-1;n++}return n},0);
+ let best=null;
+ for(const v of VARIANTS){
+  if(which=='dpc'?v.name!='dpc':v.name=='dpc'||(which!='auto'&&v.name!=which))continue;
+  if(!v.base.every(c=>full(b,c)))continue;
+  const rem=v.pieces.filter(t=>!t.cells.every(c=>full(b,c)));
+  if(!rem.length||count!=v.base.length+4*(v.pieces.length-rem.length))continue;
+  const memo=new Map();
+  const dfs=(b,c,h,i,rem)=>{
+   const key=b.join()+c+h+i;if(memo.has(key))return memo.get(key);
+   let res={n:0,move:null};
+   const ch=c?[[c,h,i,false]]:[];
+   if(c&&h)ch.push([h,c,i,true]);else if(c&&i<next.length)ch.push([next[i],c,i+1,true]);
+   for(const [p,nh,ni,used] of ch){let list=null;
+    for(const t of rem){if(t.p!=p)continue;list=list||places(b,p,true);
+     const m=list.find(m=>sig(m.cells)==sig(t.cells));if(!m)continue;
+     const sub=dfs(aLock(b,m.cells)[0],next[ni],nh,ni+1,rem.filter(x=>x!=t));
+     if(sub.n+1>res.n)res={n:sub.n+1,move:{cells:m.cells,hold:used,tspin:false,key:m.key,prev:m.prev}}}}
+   memo.set(key,res);return res};
+  const r=dfs(b,cur,held,0,rem),need=Math.min(rem.length,4);
+  if(r.n>=need){const score=r.n*10-rem.length;if(!best||score>best.score)best={score,move:{...r.move,name:v.name}}}}
+ return best&&best.move}
+// パフェ探索: 見えているミノだけで4段以内のパフェを探す
+function pcFind(b,cur,held,next){
+ const cnt=r=>{let c=0;while(r){r&=r-1;c++}return c};
+ const top=24-b.findIndex(r=>r);if(top>4||top<1||top>24)return null;
+ const filled=b.reduce((n,r)=>n+cnt(r),0);
+ for(let H=top;H<=4;H++){const need=(H*10-filled)/4;if(!Number.isInteger(need)||need<1||need>Math.min(6,next.length+1))continue;
+  let nodes=0;
+  const ok=(b,h)=>{const seen=new Set();for(let y=24-h;y<24;y++)for(let x=0;x<10;x++){if(b[y]>>x&1||seen.has(y*10+x))continue;let n=0;const st=[[x,y]];seen.add(y*10+x);
+    while(st.length){const [i,j]=st.pop();n++;for(const [p,q] of [[i+1,j],[i-1,j],[i,j+1],[i,j-1]])if(p>=0&&p<10&&q>=24-h&&q<24&&!(b[q]>>p&1)&&!seen.has(q*10+p)){seen.add(q*10+p);st.push([p,q])}}if(n%4)return false}return true};
+  const dfs=(b,c,h,i,H)=>{if(++nodes>600||!c)return null;
+   const ch=[[c,h,i,false]];if(h&&h!=c)ch.push([h,c,i,true]);else if(!h&&i<next.length)ch.push([next[i],c,i+1,true]);
+   for(const [p,nh,ni,used] of ch)for(const m of places(b,p,true)){
+    if(m.cells.some(c=>c[1]<24-H))continue;const [nb,n]=aLock(b,m.cells);
+    const move={cells:m.cells,hold:used,tspin:m.tspin,key:m.key,prev:m.prev};
+    if(H==n)return move;if(!ok(nb,H-n))continue;
+    if(dfs(nb,next[ni],nh,ni+1,H-n))return move}
+   return null};
+  const r=dfs(b,cur,held,0,H);if(r)return r}
+ return null}
+// REN(連鎖)用: 右4列を空け、左6列を高く積んでから一気に消す
+const renSum=n=>[0,0,1,1,2,2,3,3,4,4,4,5].slice(0,n).reduce((a,c)=>a+c,0);
+const readyRows=b=>b.filter(r=>(r&63)==63).length;
+function fireEval(b){let res=0;for(const r of b){let v=r>>6;while(v){v&=v-1;res++}}return readyRows(b)*4-Math.abs(res-3)*3}
+function renEval(b){let holes=0,left=0,res=0;
+ for(let x=0;x<10;x++){let seen=false;for(let y=0;y<24;y++){const f=b[y]>>x&1;if(f){seen=true;if(x<6)left++;else res++}else if(seen&&x<6)holes++}}
+ const hs=[0,1,2,3,4,5].map(x=>{const y=b.findIndex(r=>r>>x&1);return y<0?0:24-y});let bump=0;for(let i=1;i<6;i++)bump+=Math.abs(hs[i]-hs[i-1]);
+ return readyRows(b)*5+left*1.5-holes*14-bump*1.5-Math.abs(res-3)*6}
