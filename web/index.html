@@ -15,7 +15,7 @@ button,select{font-size:1rem;padding:6px 16px}
 <label>モード <select id="mode"><option value="vs">自分 対 AI</option><option value="watch">AI 対 AI（観戦）</option></select></label>
 <label>AIの出力 <select id="level"><option value="25">25%</option><option value="50">50%</option><option value="75" selected>75%</option><option value="100">100%</option></select></label>
 <button id="pause">中断 (Esc)</button> <button id="quit">対戦をやめる</button>
-<label>AIのテンプレ <select id="tpl"><option value="auto">おまかせ</option><option value="honey">はちみつ砲</option><option value="meisou">迷走砲</option><option value="pc">パフェモード</option><option value="ren">中開けRENモード</option><option value="none">使わない</option></select></label>
+<label>AIのテンプレ <select id="tpl"><option value="auto">開幕TDモード（おまかせ）</option><option value="honey">開幕TD：はちみつ砲</option><option value="meisou">開幕TD：迷走砲</option><option value="pc">開幕パフェモード</option><option value="ren">開幕中開けモード</option><option value="none">使わない</option></select></label>
 <button id="train">AIを学習させる</button> <button id="reset">学習を忘れる（3秒長押し）</button></p>
 <details><summary>操作の設定（キーコン）</summary><p id="keys"></p><p><label>横移動が連続するまで(ms) <input id="das" type="number" min="0" style="width:5em"></label> <label>連続の間隔(ms) <input id="arr" type="number" min="5" style="width:5em"></label> <label>ソフトドロップの間隔(ms) <input id="sd" type="number" min="5" style="width:5em"></label></p></details>
 <p><button id="bench">強さを測る</button> <label><input type="checkbox" id="online" checked>対戦中も学習</label> <label><input type="checkbox" id="renrise" checked>REN中もお邪魔がせり上がる</label></p>
@@ -65,7 +65,7 @@ function lock(g,cells,p,ts,mini){
  if(!n||renrise.checked){const hole=Math.random()*10|0;
   for(;g.pending;g.pending--){g.b.shift();g.b.push(Array.from({length:10},(_,x)=>x==hole?'':'G'))}}
  if(!n&&cells.every(c=>c[1]<4))return over(g,'赤い線より上にミノを置いた');
- g.used=false;spawn(g)}
+ g.used=false;g.viewQ=g.q.slice(0,5);spawn(g)}
 function over(g,why){if(!running)return;running=false;g.lost=why||'置ける場所がない';msg.textContent=g.lost+' → '+watching?'AI '+(P.indexOf(g)==0?2:1)+' の勝ち':P.indexOf(g)==0?'AIの勝ち':'あなたの勝ち！'}
 function draw(g,i){const c=document.getElementById('c'+i).getContext('2d');c.clearRect(0,0,400,550);
  const sq=(x,y,p,s=25)=>{c.fillStyle=COLOR[p];c.fillRect(x,y,s-1,s-1)};
@@ -78,7 +78,7 @@ function draw(g,i){const c=document.getElementById('c'+i).getContext('2d');c.cle
  if(!stunned(g))for(const [x,y] of cellsOf(g))if(y>=2)sq(75+x*25,(y-2)*25,g.m.p);
  const mini=(p,x,y)=>p&&SHAPES[p][0].forEach(([a,b])=>sq(x+a*15,y+b*15,p,15));
  c.fillStyle='#eef';c.fillText('HOLD',10,15);mini(g.hold,8,25);c.fillText('NEXT',340,15);
- g.q.slice(0,5).forEach((p,k)=>mini(p,336,25+k*45));
+ (stunned(g)&&g.viewQ||g.q).slice(0,5).forEach((p,k)=>mini(p,336,25+k*45));
  for(let k=0;k<Math.min(g.pending,20);k++){c.fillStyle='#ff3b4e';c.fillRect(64,525-k*25,9,23)}
  const f=g.fx,age=f?performance.now()-f.t:9999;
  if(age<300){c.globalAlpha=1-age/300;c.fillStyle='#fff';for(const y of f.rows)c.fillRect(75-age/4,(y-2)*25,250+age/2,24);c.globalAlpha=1}
@@ -107,12 +107,12 @@ async function aiTurn(id,idx){
   if(g.plan=='build'&&holesIn(rows(g))>0)g.plan=readyRows(rows(g))>=4?'fire':null; /* 汚くなったらやめる */
   if(g.plan=='fire'&&g.ren>=0)g.fired=true;
   if(+level.value>=75&&g.ren<0&&!g.opening&&tpl.value!='none'&&!g.dpc){ /* 連鎖プランを立てる */
-   if(!g.plan&&!g.opening&&g.drawn>15&&g.pending==0&&risk<4&&height(g)<=2&&holesIn(rows(g))==0&&height(you)<12&&Math.random()<(g.sent?0.05:0.2)){g.plan='build';log.textContent=`AIが連鎖をねらいます: 10段積むと連鎖で約12 / そのままテトリスで約9`}
+   if(tpl.value=='ren'&&!g.plan&&!g.opening&&g.drawn>15&&g.pending==0&&risk<4&&height(g)<=2&&holesIn(rows(g))==0&&height(you)<12&&Math.random()<(g.sent?0.05:0.2)){g.plan='build';log.textContent=`AIが連鎖をねらいます: 10段積むと連鎖で約12 / そのままテトリスで約9`}
    else if(g.plan=='fire'&&g.fired){g.plan=null;g.fired=false}}
   if(g.plan=='fire'&&g.ren>=0)g.fired=true;
   if(g.plan=='build'){const n=readyRows(rows(g)),chain=renSum(Math.round(n*0.75)),tet=Math.max(0,Math.floor(n/4)*5-1);
-   if(n>=+minren.value+2){g.plan='fire';log.textContent=`連鎖を発動: 予想 ${chain} / テトリスなら ${tet}`}
-   else if(height(g)>=15||(g.pending>0&&height(g)+g.pending>=17))g.plan=n>=3?'fire':null}
+   if(n>=(tpl.value=='ren'?Math.max(12,+minren.value+4):+minren.value+2)){g.plan='fire';log.textContent=`連鎖を発動: 予想 ${chain} / テトリスなら ${tet}`}
+   else if(height(g)>=17||(g.pending>0&&height(g)+g.pending>=19))g.plan=n>=3?'fire':null}
   if(g.plan)ctx.ren=g.plan;
   if(g.opening&&(height(g)>4||g.pending>0||(g.dpc&&height(g)==0)))g.opening=false;
   const k=(g.drawn+5)%7,seen=[g.last,...q].slice(6-k),bag=[...'IJLOSTZ'].filter(p=>!seen.includes(p)).join('');
@@ -147,7 +147,7 @@ function hardPath(g,cells){const start={...g.m},want=sig(cells);
   let fine=true;for(let i=0;i<Math.abs(dx);i++){if(!move(g,Math.sign(dx),0)){fine=false;break}path.push(dx<0?'l':'r')}
   if(fine){while(move(g,0,1));if(sig(cellsOf(g))==want){g.m=start;return path}}}
  g.m=start;return null}
-const begin=()=>{paused=false;pause.textContent='中断 (Esc)';stopTraining();start.blur();game++;P=[];P[0]=player();P[1]=player();running=true;watching=mode.value=='watch';name0.textContent=watching?'AI 1':'あなた';mode.blur();P.forEach(g=>{g.opening=['auto','pc'].includes(tpl.value); /* 行けるなら開幕パフェを優先 */g.plan=tpl.value=='ren'?'build':null});
+const begin=()=>{paused=false;pause.textContent='中断 (Esc)';stopTraining();start.blur();game++;P=[];P[0]=player();P[1]=player();running=true;watching=mode.value=='watch';name0.textContent=watching?'AI 1':'あなた';mode.blur();P.forEach(g=>{g.opening=tpl.value=='pc'; /* 行けるなら開幕パフェを優先 */g.plan=tpl.value=='ren'?'build':null});
  msg.textContent=watching?'AI同士の観戦中':'対戦中';show();aiTurn(game,1);if(watching)aiTurn(game,0);if(online.checked)learn(1,++training)};
 let last=performance.now();
 function frame(now){const dt=Math.min(100,now-last);last=now;
