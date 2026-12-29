@@ -213,7 +213,7 @@ function pcSolve(rows,cur,hold,next,guess,unseen){
   add(cur,hold,1,false);if(hold){if(hold!=cur)add(hold,cur,1,true)}else if(next[0])add(next[0],cur,2,true);
   let list=cand;const run=(from,to,limit)=>{for(const c of list)for(let s=from;s<to&&s<samples.length;s++)if(pcDFS(c.g,c.n,samples[s],c.j,c.h,new Set(),{n:limit}))c.win++};
   const sorted=()=>list.sort((a,b)=>b.win-a.win||a.mv.y-b.mv.y||a.mv.x-b.mv.x);
-  run(0,4,3000);list=sorted().slice(0,12);run(4,12,8000);list=sorted().slice(0,5);run(12,28,20000);
+  run(0,4,3000);list=sorted().slice(0,12);run(4,12,8000);list=sorted().slice(0,5);if(!list[0]||list[0].win<Math.min(12,samples.length))run(12,28,20000); /* 全部成功なら打ち切る */
   const best=sorted()[0];
   if(best&&best.win)return {hold:best.used,cells:best.mv.cells}}
  return null}
