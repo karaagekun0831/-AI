@@ -1,44 +1,46 @@
-name: Build and Deploy
-
+name: deploy
 on:
   push:
-    branches: [ main ]
+    branches: [main]
   workflow_dispatch:
-
 permissions:
   contents: read
   pages: write
   id-token: write
-
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
-
-      - name: Install wasm-pack
-        run: cargo install wasm-pack
-
-      - name: Build WebAssembly
-        run: wasm-pack build --target web --out-dir web/pkg
-
-      - name: Upload artifact
-        uses: actions/upload-pages-artifact@v3
+      - name: Build
+        run: |
+          # Cargo.toml がサブフォルダにあっても見つける
+          toml=$(find . -name Cargo.toml -not -path './target/*' | head -n 1)
+          if [ -z "$toml" ]; then echo "::error::Cargo.toml が見つかりません"; exit 1; fi
+          cd "$(dirname "$toml")"
+          for f in src/lib.rs web/index.html web/ai.js web/worker.js; do
+            if [ ! -f "$f" ]; then echo "::error::$f がありません"; exit 1; fi
+          done
+          if ! cargo build --release --target wasm32-unknown-unknown 2> build.log; then
+            cat build.log
+            msg=$(grep -A6 '^error' build.log | head -n 30 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+            echo "::error::$msg"
+            exit 1
+          fi
+          cp target/wasm32-unknown-unknown/release/tetris_ai.wasm web/ai.wasm
+          cp -r web "$GITHUB_WORKSPACE/_site"
+      - uses: actions/upload-pages-artifact@v3
         with:
-          path: web
-
+          path: _site
   deploy:
     needs: build
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
+      - id: deploy
         uses: actions/deploy-pages@v4
