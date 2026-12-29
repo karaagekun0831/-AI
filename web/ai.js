@@ -199,21 +199,21 @@ function pcDFS(f,H,q,i,hold,memo,budget){
  if(hold){if(hold!=cur&&cur)ch.push([hold,cur,i+1])}else if(q[i+1])ch.push([q[i+1],cur,i+2]);
  for(const [p,h,j] of ch)for(const [g,n] of pcNext(f,H,p)){if(pcDFS(g,n,q,j,h,memo,budget))return true}
  memo.add(key);return false}
-function pcSolve(rows,cur,hold,next,guess,unseen){
+function pcSolve(rows,cur,hold,next,guess,unseen,minWin){
  const f=[0,1,2,3].map(y=>rows[23-y]);if(rows.slice(0,20).some(r=>r))return null;
  const filled=f.reduce((n,r)=>{while(r){r&=r-1;n++}return n},0),known=[cur,...next];
  let H=filled?Math.max(1,f.reduce((t,r,y)=>r?y+1:t,0)):4;
  for(;H<=4;H++){const need=(H*10-filled)/4;if(!Number.isInteger(need)||need<1)continue;
   if(!guess&&need>known.length+(hold?1:0))continue;
   // 見えない先のミノを想定する
-  const samples=[];for(let s=0;s<(guess&&need>=known.length?28:1);s++){const q=[...known];
+  const samples=[];for(let s=0;s<(guess&&need>=known.length?18:1);s++){const q=[...known];
    if(guess){const bag=[...(unseen||'IJLOSTZ')];
     while(q.length<need+2){if(!bag.length)bag.push(...'IJLOSTZ');q.push(bag.splice(Math.random()*bag.length|0,1)[0])}}samples.push(q)}
   const cand=[];const add=(p,h,j,used)=>{for(const {mv} of pcReach(f,H,p)){const [g,n]=pcPlace(f,H,mv);if(!pcOk(g,n))continue;cand.push({mv,g,n,h,j,used,win:0})}};
   add(cur,hold,1,false);if(hold){if(hold!=cur)add(hold,cur,1,true)}else if(next[0])add(next[0],cur,2,true);
   let list=cand;const run=(from,to,limit)=>{for(const c of list)for(let s=from;s<to&&s<samples.length;s++)if(pcDFS(c.g,c.n,samples[s],c.j,c.h,new Set(),{n:limit}))c.win++};
   const sorted=()=>list.sort((a,b)=>b.win-a.win||a.mv.y-b.mv.y||a.mv.x-b.mv.x);
-  run(0,4,3000);list=sorted().slice(0,12);run(4,12,8000);list=sorted().slice(0,5);if(!list[0]||list[0].win<Math.min(12,samples.length))run(12,28,20000); /* 全部成功なら打ち切る */
+  run(0,3,1500);list=sorted().slice(0,8);run(3,8,4000);list=sorted().slice(0,3);if(!list[0]||list[0].win<Math.min(8,samples.length))run(8,18,10000); /* 全部成功なら打ち切る */
   const best=sorted()[0];
-  if(best&&best.win)return {hold:best.used,cells:best.mv.cells}}
+  if(best&&best.win&&(samples.length==1||best.win>=(minWin||1)))return {hold:best.used,cells:best.mv.cells}}
  return null}
