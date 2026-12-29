@@ -29,8 +29,24 @@ fn shape_of(p: usize, r: usize) -> Cells {
 fn filled(b: &Board, x: i32, y: i32) -> bool {
     x < 0 || x >= 10 || y >= H || (y >= 0 && b[y as usize] >> x & 1 == 1)
 }
-fn hit(b: &Board, s: &Cells, x: i32, y: i32) -> bool {
-    s.iter().any(|&(cx, cy)| y + cy < 0 || filled(b, x + cx, y + cy))
+type Mask = [u32; 4];
+fn mask(s: &Cells) -> Mask {
+    let mut m = [0u32; 4];
+    for &(x, y) in s { m[y as usize] |= 1 << x; }
+    m
+}
+fn hit(b: &Board, m: &Mask, x: i32, y: i32) -> bool {
+    for i in 0..4 {
+        let mut r = m[i];
+        if r == 0 { continue; }
+        if x >= 0 { r <<= x; } else {
+            if r & ((1 << -x) - 1) != 0 { return true; }
+            r >>= -x;
+        }
+        let yy = y + i as i32;
+        if r & !FULL != 0 || yy < 0 || yy >= H || b[yy as usize] & r != 0 { return true; }
+    }
+    false
 }
 
 #[derive(Clone, Copy)]
@@ -38,17 +54,18 @@ struct Place { cells: Cells, tspin: bool }
 
 fn places(b: &Board, p: usize) -> Vec<Place> {
     let shapes: [Cells; 4] = [shape_of(p,0), shape_of(p,1), shape_of(p,2), shape_of(p,3)];
+    let masks: [Mask; 4] = [mask(&shapes[0]), mask(&shapes[1]), mask(&shapes[2]), mask(&shapes[3])];
     let mut out: Vec<Place> = Vec::with_capacity(64);
-    if hit(b, &shapes[0], 3, 2) { return out; }
+    if hit(b, &masks[0], 3, 2) { return out; }
     let id = |r: usize, x: i32, y: i32, s: bool| ((((y + 4) * 16 + x + 4) as usize * 4 + r) * 2) + s as usize;
     let mut seen = vec![false; 32 * 16 * 8];
     let mut stack = vec![(0usize, 3i32, 2i32, false)];
     seen[id(0, 3, 2, false)] = true;
     while let Some((r, x, y, spun)) = stack.pop() {
         let mut next: [Option<(usize, i32, i32, bool)>; 5] = [None; 5];
-        if !hit(b, &shapes[r], x - 1, y) { next[0] = Some((r, x - 1, y, false)); }
-        if !hit(b, &shapes[r], x + 1, y) { next[1] = Some((r, x + 1, y, false)); }
-        if !hit(b, &shapes[r], x, y + 1) {
+        if !hit(b, &masks[r], x - 1, y) { next[0] = Some((r, x - 1, y, false)); }
+        if !hit(b, &masks[r], x + 1, y) { next[1] = Some((r, x + 1, y, false)); }
+        if !hit(b, &masks[r], x, y + 1) {
             next[2] = Some((r, x, y + 1, false));
         } else {
             let mut cells = shapes[r];
@@ -64,7 +81,7 @@ fn places(b: &Board, p: usize) -> Vec<Place> {
                 let table = if p == 0 { &IKICK } else { &KICK };
                 for &(kx, ky) in table[if d == 1 { r } else { nr }].iter() {
                     let (kx, ky) = if d == 1 { (kx, ky) } else { (-kx, -ky) };
-                    if !hit(b, &shapes[nr], x + kx, y - ky) { next[slot] = Some((nr, x + kx, y - ky, true)); break; }
+                    if !hit(b, &masks[nr], x + kx, y - ky) { next[slot] = Some((nr, x + kx, y - ky, true)); break; }
                 }
             }
         }
@@ -148,7 +165,80 @@ fn tslot(b: &Board) -> (f32, Board) {
             if v > best.0 { best = (v, after); }
         }
     }
-    best
+    best.map(|m| (m, follow))
+}
+
+/// パフェ探索: 残り rows 段をちょうど埋める置き方を深さ優先で探す
+fn pc_dfs(b: &Board, cur: usize, hold: Option<usize>, i: usize, rows: i32, next: &[usize],
+          failed: &mut std::collections::HashSet<(Board, usize, Option<usize>, usize)>, nodes: &mut u32) -> Option<(Place, bool)> {
+    *nodes += 1;
+    if *nodes > 60000 || failed.contains(&(*b, cur, hold, i)) { return None; }
+    let mut choices = vec![(cur, hold, i, false)];
+    if let Some(h) = hold { if h != cur { choices.push((h, Some(cur), i, true)); } }
+    else if i < next.len() { choices.push((next[i], Some(cur), i + 1, true)); }
+    for (p, hold2, i2, used) in choices {
+        for m in places(b, p) {
+            if m.cells.iter().any(|q| q.1 < 24 - rows) { continue; }
+            let (nb, n) = lock(b, &m.cells);
+            if rows == n { return Some((m, used)); }
+            // 空きマスが4の倍数でない区画ができたら打ち切る
+            if !fillable(&nb, rows - n) { continue; }
+            if i2 < next.len() && pc_dfs(&nb, next[i2], hold2, i2 + 1, rows - n, next, failed, nodes).is_some() {
+                return Some((m, used));
+            }
+        }
+    }
+    failed.insert((*b, cur, hold, i));
+    None
+}
+fn fillable(b: &Board, rows: i32) -> bool {
+    let mut seen = *b;
+    for y in (24 - rows) as usize..24 {
+        for x in 0..10usize {
+            if seen[y] >> x & 1 == 1 { continue; }
+            let mut n = 0;
+            let mut stack = vec![(x, y)];
+            seen[y] |= 1 << x;
+            while let Some((i, j)) = stack.pop() {
+                n += 1;
+                let around = [(i + 1, j), (i.wrapping_sub(1), j), (i, j + 1), (i, j - 1)];
+                for (a, c) in around {
+                    if a < 10 && c < 24 && c >= (24 - rows) as usize && seen[c] >> a & 1 == 0 {
+                        seen[c] |= 1 << a;
+                        stack.push((a, c));
+                    }
+                }
+            }
+            if n % 4 != 0 { return false; }
+        }
+    }
+    true
+}
+#[no_mangle]
+pub extern "C" fn pc() {
+    let io = unsafe { &mut *addr_of_mut!(IO) };
+    io[50] = 0;
+    let mut b = [0u32; 24];
+    for y in 0..24 { b[y] = io[y] as u32; }
+    let piece = |v: i32| if (0..7).contains(&v) { Some(v as usize) } else { None };
+    let next: Vec<usize> = (0..io[26].clamp(0, 5) as usize).filter_map(|k| piece(io[27 + k])).collect();
+    let Some(cur) = piece(io[24]) else { return };
+    let hold = piece(io[25]);
+    let top = 24 - b.iter().position(|&r| r != 0).unwrap_or(24) as i32;
+    let filled_cells: i32 = b.iter().map(|r| r.count_ones() as i32).sum();
+    if !(1..=4).contains(&top) { return; }
+    for rows in top..=4 {
+        let left = rows * 10 - filled_cells;
+        let max = (next.len() + 1 + hold.is_some() as usize).min(7) as i32;
+        if left % 4 != 0 || left < 4 || left / 4 > max { continue; }
+        let mut failed = std::collections::HashSet::new();
+        let mut nodes = 0;
+        if let Some((m, used)) = pc_dfs(&b, cur, hold, 0, rows, &next, &mut failed, &mut nodes) {
+            io[50] = 1; io[51] = used as i32; io[52] = m.tspin as i32;
+            for k in 0..4 { io[53 + k * 2] = m.cells[k].0; io[54 + k * 2] = m.cells[k].1; }
+            return;
+        }
+    }
 }
 fn tst(b: &Board) -> bool {
     b.iter().filter(|r| r.count_ones() >= 8).count() >= 3
@@ -178,19 +268,19 @@ fn dig_cost(b: &Board) -> u32 {
 }
 /// REN用: 右4列を空けて左6列を積む
 fn ren_score(b: &Board, lines: i32, ren: i32, fire: bool) -> f32 {
-    let ready = b.iter().filter(|&&r| r & 63 == 63).count() as f32;
-    let res: u32 = b.iter().map(|r| (r >> 6).count_ones()).sum();
+    let ready = b.iter().filter(|&&r| r & 903 == 903).count() as f32;
+    let res: u32 = b.iter().map(|r| (r & 120).count_ones()).sum();
     let off = (res as f32 - 3.0).abs();
     if fire { return (ren + 1) as f32 * 30.0 + ready * 4.0 - off * 3.0; }
     let mut left = [0u32; 24];
-    for y in 0..24 { left[y] = b[y] & 63 | (FULL ^ 63); }
-    let cells: u32 = b.iter().map(|r| (r & 63).count_ones()).sum();
+    for y in 0..24 { left[y] = b[y] & 903 | 120; }
+    let cells: u32 = b.iter().map(|r| (r & 903).count_ones()).sum();
     ready * 5.0 + cells as f32 * 1.5 - holes(&left).0 * 30.0 - off * 6.0 - if lines > 0 { 25.0 } else { 0.0 }
 }
 
-struct Ctx { dig: bool, bag: i32, push: f32, wait: bool, ren: i32, w: [f32; 13] }
+struct Ctx { hint: Option<Cells>, dig: bool, bag: i32, push: f32, wait: bool, ren: i32, w: [f32; 13] }
 #[derive(Clone, Copy)]
-struct Node { score: f32, rew: f32, b: Board, cur: Option<usize>, hold: Option<usize>, i: usize, b2b: bool, ren: i32, first: Option<(Place, bool)> }
+struct Node { score: f32, rew: f32, b: Board, cur: Option<usize>, hold: Option<usize>, i: usize, b2b: bool, ren: i32, first: Option<(Place, bool)>, second: Option<Cells> }
 
 fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
     let w = &c.w;
@@ -208,7 +298,7 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
             if c.ren == 0 {
                 rew += w[6] * af * 0.8 + if l == 4 { 4.0 } else { 0.0 };
                 let low = nb.iter().filter(|&&r| r != 0).count() < 13;
-                if l > 0 && l < 4 && !m.tspin && low && !c.dig { rew -= 5.0; }
+                if (l == 1 || l == 2) && !m.tspin && low && !c.dig && n.ren < 0 { rew -= 12.0; }
                 // 掘りREN: お邪魔があるときは、消しをつなげるほど高く評価する
                 if c.dig && l > 0 { rew += (ren + 1) as f32 * 4.0; }
                 if p == T {
@@ -217,7 +307,8 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
                 }
             }
             if n.first.is_none() {
-                if c.wait && l > 0 && !m.tspin { rew -= 6.0; }
+                if c.wait && l > 0 { rew -= 12.0; }
+                if c.hint == Some(m.cells) { rew += 2.0; }
                 rew += af * c.push;
             }
             let score = if c.ren > 0 {
@@ -227,7 +318,11 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
                 let (v, after) = tslot(&nb);
                 let mut s = rew + shape_score(&after, w) + v + well(&nb);
                 if v >= 11.0 {
-                    s += tslot(&after).0 * 0.8;
+                    let second = tslot(&after).0;
+                    s += second * 0.8;
+                    // LST積み: 3列目(か8列目)が空く形でT-Spinが続くとき
+                    let lst = [2, 7].iter().any(|&x| (0..24).any(|y| nb[y] != 0 && nb[y] >> x & 1 == 0 && nb[y].count_ones() >= 8));
+                    if lst && second > 4.0 { s += 3.0; }
                     if tst(&after) { s += 8.0; }
                 }
                 if n.first.is_none() && l == 0 && tst(&nb) { s += 14.0; }
@@ -237,12 +332,13 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
                 s + if b2b { w[8] } else { 0.0 } + if hold == Some(T) { 3.0 } else { 0.0 }
             };
             out.push(Node { score, rew, b: nb, cur: next.get(i).copied(), hold, i: i + 1, b2b, ren,
-                first: n.first.or(Some((m, used))) });
+                first: n.first.or(Some((m, used))), second: if n.first.is_some() { n.second.or(Some(m.cells)) } else { None } });
         }
     }
 }
 
-fn think(start: Node, next: &[usize], depth: usize, width: usize, c: &Ctx) -> Option<(Place, bool)> {
+fn think(start: Node, next: &[usize], depth: usize, width: usize, c: &Ctx) -> Option<((Place, bool), Option<Cells>)> {
+    let mut follow = None;
     let mut beam = vec![start];
     let mut best = None;
     for _ in 0..depth {
@@ -254,6 +350,7 @@ fn think(start: Node, next: &[usize], depth: usize, width: usize, c: &Ctx) -> Op
         out.retain(|n| seen.insert((n.b, n.cur, n.hold, n.i, n.b2b, n.ren)));
         out.truncate(width);
         best = out[0].first;
+        follow = out[0].second;
         beam = out;
     }
     // 7種1巡: NEXTの次に来る可能性があるミノで、平均が一番良い手を選ぶ
@@ -271,14 +368,14 @@ fn think(start: Node, next: &[usize], depth: usize, width: usize, c: &Ctx) -> Op
                 sum += out.iter().map(|o| o.score).fold(n.score - 100.0, f32::max);
                 count += 1;
             }
-            if count > 0 && sum / count as f32 > top { top = sum / count as f32; best = n.first; }
+            if count > 0 && sum / count as f32 > top { top = sum / count as f32; best = n.first; follow = n.second; }
         }
     }
     best
 }
 
 // JSとのやり取り用の領域
-static mut IO: [i32; 64] = [0; 64];
+static mut IO: [i32; 96] = [0; 96];
 #[no_mangle]
 pub extern "C" fn io_ptr() -> *mut i32 { addr_of_mut!(IO) as *mut i32 }
 
@@ -293,10 +390,15 @@ pub extern "C" fn search() {
     for k in 0..10 { w[k] = io[39 + k] as f32 / 1000.0; }
     for k in 0..3 { w[10 + k] = io[61 + k] as f32 / 1000.0; }
     let dig = b.iter().filter(|r| r.count_ones() == 9).count() >= 3;
-    let c = Ctx { dig, bag: io[60], push: io[36] as f32, wait: io[37] != 0, ren: io[38], w };
-    let start = Node { score: 0.0, rew: 0.0, b, cur: piece(io[24]), hold: piece(io[25]), i: 0, b2b: io[32] != 0, ren: io[33], first: None };
+    let mut h: Cells = [(0, 0); 4];
+    for k in 0..4 { h[k] = (io[64 + k * 2], io[65 + k * 2]); }
+    let hint = if io[72] != 0 { Some(h) } else { None };
+    let c = Ctx { hint, dig, bag: io[60], push: io[36] as f32, wait: io[37] != 0, ren: io[38], w };
+    let start = Node { score: 0.0, rew: 0.0, b, cur: piece(io[24]), hold: piece(io[25]), i: 0, b2b: io[32] != 0, ren: io[33], first: None, second: None };
     match think(start, &next, io[34].max(1) as usize, io[35].max(1) as usize, &c) {
-        Some((m, used)) => {
+        Some(((m, used), follow)) => {
+            io[81] = follow.is_some() as i32;
+            if let Some(f) = follow { for k in 0..4 { io[73 + k * 2] = f[k].0; io[74 + k * 2] = f[k].1; } }
             io[50] = 1; io[51] = used as i32; io[52] = m.tspin as i32;
             for k in 0..4 { io[53 + k * 2] = m.cells[k].0; io[54 + k * 2] = m.cells[k].1; }
         }
