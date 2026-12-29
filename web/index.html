@@ -29,7 +29,7 @@ let P=[],running=false,game=0,watching=false;
 
 function player(){const g={b:Array.from({length:24},()=>Array(10).fill('')),q:[],hold:null,used:false,pending:0,b2b:false,ren:-1,sent:0};fill(g);spawn(g);return g}
 function fill(g){while(g.q.length<7){const bag=[...'IJLOSTZ'];while(bag.length)g.q.push(bag.splice(Math.random()*bag.length|0,1)[0])}}
-function spawn(g,p){if(!p){p=g.q.shift();fill(g)}g.m={p,r:0,x:3,y:2,spun:false};if(hit(g,0,3,2))over(g)}
+function spawn(g,p){if(!p){p=g.q.shift();fill(g);g.drawn=(g.drawn||0)+1;g.last=p}g.m={p,r:0,x:3,y:2,spun:false};if(hit(g,0,3,2))over(g)}
 function hit(g,r,x,y){return SHAPES[g.m.p][r].some(([cx,cy])=>{const X=x+cx,Y=y+cy;return X<0||X>9||Y<0||Y>23||g.b[Y][X]})}
 function move(g,dx,dy){const m=g.m;if(hit(g,m.r,m.x+dx,m.y+dy))return false;m.x+=dx;m.y+=dy;m.spun=false;return true}
 function rot(g,d){const m=g.m;if(m.p=='O')return;const nr=(m.r+d+4)%4,t=m.p=='I'?IKICK:KICK;
@@ -46,7 +46,8 @@ function drop(g){while(move(g,0,1));const m=g.m;
 function lock(g,cells,p,ts,mini){
  for(const [x,y] of cells)g.b[y][x]=p;
  const rest=g.b.filter(r=>r.some(c=>!c)),n=24-rest.length;
-  if(n)g.stun=performance.now()+(ts||n==4?650:400);
+ const perfect=rest.every(r=>r.every(c=>!c));
+ g.stun=performance.now()+(n==0?117:perfect?17:[0,583,667,667,750][n]);
  const gone=[];g.b.forEach((r,y)=>{if(r.every(c=>c))gone.push(y)});
  while(rest.length<24)rest.unshift(Array(10).fill(''));g.b=rest;
  if(n){g.ren++;const hard=ts||mini||n==4;
@@ -64,7 +65,7 @@ function draw(g,i){const c=document.getElementById('c'+i).getContext('2d');c.cle
  const sq=(x,y,p,s=25)=>{c.fillStyle=COLOR[p];c.fillRect(x,y,s-1,s-1)};
  c.strokeStyle='#56609a';c.strokeRect(75,50,250,500);c.strokeRect(75,0,250,50);
  for(let y=2;y<24;y++)for(let x=0;x<10;x++)if(g.b[y][x])sq(75+x*25,(y-2)*25,g.b[y][x]);
- if(i==0&&!watching){const m=g.m;let gy=m.y;while(!hit(g,m.r,m.x,gy+1))gy++;
+ if(i==0&&!watching&&!stunned(g)){const m=g.m;let gy=m.y;while(!hit(g,m.r,m.x,gy+1))gy++;
   c.globalAlpha=.25;for(const [x,y] of SHAPES[m.p][m.r])if(gy+y>=2)sq(75+(x+m.x)*25,(gy+y-2)*25,m.p);c.globalAlpha=1}
  if(!stunned(g))for(const [x,y] of cellsOf(g))if(y>=2)sq(75+x*25,(y-2)*25,g.m.p);
  const mini=(p,x,y)=>p&&SHAPES[p][0].forEach(([a,b])=>sq(x+a*15,y+b*15,p,15));
@@ -105,7 +106,8 @@ async function aiTurn(id,idx){
    else if(height(g)>=16)g.plan=null}
   if(g.plan)ctx.ren=g.plan;
   if(g.opening&&(height(g)>4||g.pending>0||(g.dpc&&height(g)==0)))g.opening=false;
-  const res=await ask({rows:rows(g),cur:g.m.p,hold:g.hold,next:q,b2b:g.b2b,ren:g.ren,weights,ctx,level:level.value,opening:g.opening,
+  const k=(g.drawn+5)%7,seen=[g.last,...q].slice(6-k),bag=[...'IJLOSTZ'].filter(p=>!seen.includes(p)).join('');
+  const res=await ask({bag,rows:rows(g),cur:g.m.p,hold:g.hold,next:q,b2b:g.b2b,ren:g.ren,weights,ctx,level:level.value,opening:g.opening,
    book:tpl.value=='none'||tpl.value=='pc'?'none':g.dpc?'dpc':tpl.value});
   if(!running||id!=game)return;
   if(res.error){running=false;msg.textContent='AIを読み込めません: '+res.error;return}
@@ -169,27 +171,28 @@ keyUI();
 let weights=[...DEFAULT];
 try{const v=JSON.parse(localStorage.getItem('weights'));if(v&&v.length==10)weights=v}catch(e){}
 function bags(len){const q=[];while(q.length<len){const bag=[...'IJLOSTZ'];while(bag.length)q.push(bag.splice(Math.random()*bag.length|0,1)[0])}return q}
-function playSolo(w,q){let b=Array(24).fill(0),h=null,i=0,bb=false,rn=-1,total=0;
- for(let t=0;t<150;t++){const cur=q[i++],m=think(b,cur,h,[q[i]],bb,rn,w,1,1,false);if(!m)return total+t*0.1;
-  if(m.hold){if(!h)i++;h=cur}let n,a;[b,n]=aLock(b,m.cells);[a,bb,rn]=attack(n,m.tspin,bb,rn,b);total+=a;
-  if(t%15==14){const g=1023^(1<<(Math.random()*10|0));b=b.slice(2).concat([g,g])}}
- return total+15}
 let training=0;
 function stopTraining(){training++;train.textContent='AIを学習させる';train.dataset.on=''}
 train.onclick=()=>{train.blur();if(train.dataset.on){stopTraining();return}
  running=false;msg.textContent='学習中（対戦は止めています）';train.dataset.on='1';train.textContent='学習を止める';
  const id=++training;let mean=[...weights],std=mean.map(v=>Math.abs(v)*0.5+0.3),gen=1,group,fit,q;
- const step=()=>{if(id!=training)return;
-  if(!group){group=[mean];fit=[];q=bags(320);
-   while(group.length<20)group.push(mean.map((m,k)=>m+std[k]*Math.sqrt(-2*Math.log(1-Math.random()))*Math.cos(6.283*Math.random())))}
-  fit.push(playSolo(group[fit.length],q));
-  log.textContent=`世代${gen}を練習中 ${fit.length}/20`+(gen>1?`（前の世代の最高点 ${train.dataset.best}）`:'');
-  if(fit.length==20){const top=fit.map((f,k)=>k).sort((a,b)=>fit[b]-fit[a]).slice(0,5).map(k=>group[k]);
-   mean=mean.map((_,k)=>top.reduce((s,w)=>s+w[k],0)/5);
-   std=mean.map((m,k)=>Math.sqrt(top.reduce((s,w)=>s+(w[k]-m)**2,0)/5)+0.05);
-   weights=mean;train.dataset.best=Math.max(...fit).toFixed(1);gen++;group=null;
-   try{localStorage.setItem('weights',JSON.stringify(mean))}catch(e){}}
-  setTimeout(step,0)};step()};
+
+ const pool=Array.from({length:Math.max(1,Math.min(8,(navigator.hardwareConcurrency||4)-1))},()=>new Worker('worker.js'));
+ const run=(w,weights,q)=>new Promise((ok,ng)=>{w.onmessage=e=>e.data.error?ng(e.data.error):ok(e.data.score);w.onerror=ng;w.postMessage({type:'train',weights,q})});
+ (async()=>{try{while(id==training){
+   const group=[mean,weights];
+   while(group.length<24){const noise=std.map(s=>s*Math.sqrt(-2*Math.log(1-Math.random()))*Math.cos(6.283*Math.random()));
+    group.push(mean.map((m,k)=>m+noise[k]),mean.map((m,k)=>m-noise[k]))} /* 対になる2案で効率よく探る */
+   const seeds=[bags(320),bags(320)],fit=Array(group.length).fill(0);let next=0,done=0;
+   await Promise.all(pool.map(async w=>{while(next<group.length*2&&id==training){const j=next++;
+     const sc=await run(w,group[j>>1],seeds[j&1]);fit[j>>1]+=sc/2;log.textContent=`世代${gen}を練習中 ${++done}/${group.length*2}`}}));
+   if(id!=training)break;
+   const top=fit.map((f,k)=>k).sort((a,b)=>fit[b]-fit[a]).slice(0,6).map(k=>group[k]);
+   mean=mean.map((_,k)=>top.reduce((s,w)=>s+w[k],0)/6);
+   std=mean.map((m,k)=>Math.sqrt(top.reduce((s,w)=>s+(w[k]-m)**2,0)/6)+0.05);
+   weights=top[0];gen++;
+   try{localStorage.setItem('weights',JSON.stringify(weights))}catch(e){}
+  }}catch(e){log.textContent='学習できません: '+(e.message||e)}finally{pool.forEach(w=>w.terminate())}})()};
 const doReset=()=>{stopTraining();weights=[...DEFAULT];try{localStorage.removeItem('weights')}catch(e){}log.textContent='最初の強さに戻しました'};
 const PAD={c:'hold',z:'ccw',arrowup:'cw',arrowleft:'left',arrowdown:'soft',arrowright:'right',' ':'hard'};
 function longPress(btn,need,fn){let t=null;const label=()=>btn.textContent;let old;
