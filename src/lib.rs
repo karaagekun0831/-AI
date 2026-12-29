@@ -284,6 +284,18 @@ fn stmb(b: &Board) -> bool {
     for x in 0..10 { if let Some(y) = (0..24).find(|&y| b[y] >> x & 1 == 1) { h[x] = 24 - y as i32; } }
     (1..=6).any(|x| h[x - 1] == h[x + 3] && h[x] == h[x + 1] && h[x] == h[x + 2] && h[x - 1] >= h[x] + 2)
 }
+/// LT積み・ST積み・LST積みの土台: 片側7列が平らで、残り3列より高い
+fn side_stack(b: &Board) -> bool {
+    let mut h = [0i32; 10];
+    for x in 0..10 { if let Some(y) = (0..24).find(|&y| b[y] >> x & 1 == 1) { h[x] = 24 - y as i32; } }
+    [(3usize, 0usize), (0, 7)].iter().any(|&(wide, narrow)| {
+        let flat = &h[wide..wide + 7];
+        let lo = *flat.iter().min().unwrap();
+        let hi = *flat.iter().max().unwrap();
+        let side = *h[narrow..narrow + 3].iter().max().unwrap();
+        lo >= 2 && hi - lo <= 1 && side <= hi + 2 && h[narrow..narrow + 3].iter().min().unwrap() < &lo
+    })
+}
 /// REN用: 右4列を空けて左6列を積む
 fn ren_score(b: &Board, lines: i32, ren: i32, fire: bool) -> f32 {
     let ready = b.iter().filter(|&&r| r & 903 == 903).count() as f32;
@@ -314,6 +326,7 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
     let mut choices = vec![(cur, n.hold, n.i, false)];
     if let Some(h) = n.hold { choices.push((h, Some(cur), n.i, true)); }
     else if n.i < next.len() { choices.push((next[n.i], Some(cur), n.i + 1, true)); }
+    let base_holes = holes(&tslot(&n.b).1).0; // T-Spin用の屋根は穴に数えない
     for (p, hold, i, used) in choices {
         for m in places(&n.b, p) {
             if m.cells.iter().all(|q| q.1 < 4) { continue; }
@@ -343,12 +356,17 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
             if c.ren == 0 && !c.dig && l >= 1 && l <= 3 && !m.tspin && nb.iter().any(|&r| r != 0)
                 && n.b.iter().filter(|&&r| r != 0).count() < 13 {
                 let better = well(&nb) > well(&n.b) || (tslot(&nb).0 >= 11.0 && tslot(&n.b).0 < 11.0);
-                if !better { rew -= 120.0; }
+                if !better { rew -= 8.0; }
             }
+            // 穴を増やす置き方は、ほかの何より重く減点する
+            let (tv, after_t) = tslot(&nb);
+            rew -= (holes(&after_t).0 - base_holes).max(0.0) * 9.0;
+            // きれいなドネイト: 撃ったあともテトリスの準備が残るT-Spinの形
+            if c.ren == 0 && tv >= 11.0 && well(&after_t) >= 4.0 { rew += 2.0; }
             // 連鎖の発動中は、消せる手があるかぎり消し続ける
             if c.ren == 2 { rew += if l > 0 { 100.0 } else { -300.0 }; }
             if n.first.is_none() {
-                if c.wait && c.ren == 0 && l > 0 { rew -= 1000.0; } // 相殺外し: 今は消さない
+                if c.wait && c.ren == 0 && l > 0 { rew -= 25.0; } // 相殺外し: 今は消さない
                 if c.hint == Some(m.cells) { rew += 2.0; }
                 rew += af * c.push;
             }
@@ -386,6 +404,8 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
                     s -= dig_cost(&nb) as f32 * 1.2 + holes(&nb).0 * 2.0 + rows * 2.0;
                 }
                 if stmb(&nb) { s += 4.0; }
+                // 片側を平らに積んで、反対側でTSDを繰り返す形 (LT・ST・LST)
+                if v >= 7.0 && side_stack(&after) { s += 5.0; }
                 s + if b2b { w[8] } else { 0.0 } + if hold == Some(T) { 3.0 } else { 0.0 }
             };
             out.push(Node { score, rew, b: nb, cur: next.get(i).copied(), hold, i: i + 1, b2b, ren,
