@@ -89,32 +89,40 @@ const BOOKS={honey:[HONEY1,
  '-jj-------/-js------i/-jss--zz-i/-oos---zzi/coolllUcci/ccclcUUccc/ccccccUccc/ccccc-cccc',
  '-joo-----i/-joo--zz-i/jjss---zzi/csslllUZZi/ccclcUUcZZ/ccccccUccc/ccccc-cccc',
  '--------jj/--s-----ji/--ss--zzji/-oos---zzi/coolllUcci/ccclcUUccc/ccccccUccc/ccccc-cccc']};
-function parse(d,mirror){const base=[],at={},rows=d.split('/');
+function parse(d,mirror){const base=[],empty=[],at={},rows=d.split('/');
  rows.forEach((row,i)=>{const y=24-rows.length+i,cs=[...row];if(mirror)cs.reverse();
-  cs.forEach((c,x)=>{if(c=='-'||c=='U')return;if(c=='c'){base.push([x,y]);return}
+  cs.forEach((c,x)=>{if(c=='-'||c=='U'){if(c=='-')empty.push([x,y]);return}if(c=='c'){base.push([x,y]);return}
    if(mirror)c=c.replace(/[jlszJLSZ]/,m=>({j:'l',l:'j',s:'z',z:'s',J:'L',L:'J',S:'Z',Z:'S'})[m]);at[x+','+y]=c})});
  const pieces=[];
  for(const k in at){const c=at[k];if(!c)continue;const comp=[],st=[k];at[k]=null;
   while(st.length){const [x,y]=st.pop().split(',').map(Number);comp.push([x,y]);
    for(const n of [[x+1,y],[x-1,y],[x,y+1],[x,y-1]].map(String))if(at[n]==c){at[n]=null;st.push(n)}}
   if(comp.length!=4)return null;pieces.push({p:c.toUpperCase(),cells:comp})}
- return {base,pieces}}
+ return {base,empty,pieces}}
 BOOKS.dpc=['-------s--/-------ssi/llljjUUUsi/loojzzUooi/-ooj-zzooi','-------j--/-------jjj/siiiiUUUll/ssoozzUool/-soo-zzool',
  '----z-----/i--zz-----/ioozUUUjjj/ioossUlooj/i-ssllloo-','-----l----/---lll----/sUUUzjiiii/ssUzzjjjoo/-s-ziiiioo',
  '-----oo--i/-----oo--i/szzUUUjjji/sszzUlllji/-s---lIIII'];
+BOOKS.mid=['------s---/cc----ssoo/ccjj---soo/ccjzz-cccc/ccj-zzcccc'];
 const VARIANTS=[];
 for(const name in BOOKS)for(const d of BOOKS[name])for(const m of [false,true]){const v=parse(d,m);if(v)VARIANTS.push({name,...v})}
 const full=(b,[x,y])=>b[y]>>x&1;
 const sig=cells=>cells.map(c=>c[1]*10+c[0]).sort((a,b)=>a-b).join();
+function midFit(b,v){
+ for(let dy=0;dy<=12;dy++){const up=c=>[c[0],c[1]-dy],base=v.base.map(up),empty=v.empty.map(up);
+  if(!base.every(c=>full(b,c))||empty.some(c=>full(b,c)))continue;
+  const pieces=v.pieces.map(t=>({p:t.p,cells:t.cells.map(up)}));
+  if(pieces.every(t=>t.cells.every(c=>full(b,c))||t.cells.every(c=>!full(b,c))))return {name:'mid',base,pieces}}
+ return null}
 function book(b,cur,held,next,which){
  if(which=='none')return null;
  const count=b.reduce((n,r)=>{while(r){r&=r-1;n++}return n},0);
  let best=null;
- for(const v of VARIANTS){
-  if(which=='dpc'?v.name!='dpc':v.name=='dpc'||(which!='auto'&&v.name!=which))continue;
+ for(let v of VARIANTS){
+  if(v.name=='mid'){const m=midFit(b,v);if(!m)continue;v=m}
+  if(v.name!='mid'&&(which=='dpc'?v.name!='dpc':v.name=='dpc'||(which!='auto'&&v.name!=which)))continue;
   if(!v.base.every(c=>full(b,c)))continue;
   const rem=v.pieces.filter(t=>!t.cells.every(c=>full(b,c)));
-  if(!rem.length||count!=v.base.length+4*(v.pieces.length-rem.length))continue;
+  if(!rem.length||v.name!='mid'&&count!=v.base.length+4*(v.pieces.length-rem.length))continue;
   const memo=new Map();
   const dfs=(b,c,h,i,rem)=>{
    const key=b.join()+c+h+i;if(memo.has(key))return memo.get(key);
