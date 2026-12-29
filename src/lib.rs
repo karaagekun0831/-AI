@@ -165,7 +165,7 @@ fn tslot(b: &Board) -> (f32, Board) {
             if v > best.0 { best = (v, after); }
         }
     }
-    best.map(|m| (m, follow))
+    best
 }
 
 /// パフェ探索: 残り rows 段をちょうど埋める置き方を深さ優先で探す
@@ -266,6 +266,13 @@ fn dig_cost(b: &Board) -> u32 {
     }
     0
 }
+/// STMBケイブ: 幅3で左右の高さが同じ、深さ2以上の平らな穴
+fn stmb(b: &Board) -> bool {
+    if holes(b).0 > 0.0 { return false; }
+    let mut h = [0i32; 10];
+    for x in 0..10 { if let Some(y) = (0..24).find(|&y| b[y] >> x & 1 == 1) { h[x] = 24 - y as i32; } }
+    (1..=6).any(|x| h[x - 1] == h[x + 3] && h[x] == h[x + 1] && h[x] == h[x + 2] && h[x - 1] >= h[x] + 2)
+}
 /// REN用: 右4列を空けて左6列を積む
 fn ren_score(b: &Board, lines: i32, ren: i32, fire: bool) -> f32 {
     let ready = b.iter().filter(|&&r| r & 903 == 903).count() as f32;
@@ -302,7 +309,7 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
                 // 掘りREN: お邪魔があるときは、消しをつなげるほど高く評価する
                 if c.dig && l > 0 { rew += (ren + 1) as f32 * 4.0; }
                 if p == T {
-                    if m.tspin && l > 0 { rew += 5.0 * l as f32 - holes(&nb).0 * 1.5; }
+                    if m.tspin && l > 0 { rew += 5.0 * l as f32 - holes(&nb).0 * 1.5 + well(&nb) * 1.5; }
                     else { rew += w[9] - 4.0; }
                 }
             }
@@ -330,6 +337,7 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
                 s += w[10] * nb.iter().filter(|r| r.count_ones() >= 8).count() as f32;
                 if n.b2b && !b2b { s += w[11] - 4.0; }
                 s += w[12] * dig_cost(&nb) as f32;
+                if stmb(&nb) { s += 4.0; }
                 s + if b2b { w[8] } else { 0.0 } + if hold == Some(T) { 3.0 } else { 0.0 }
             };
             out.push(Node { score, rew, b: nb, cur: next.get(i).copied(), hold, i: i + 1, b2b, ren,
@@ -372,7 +380,7 @@ fn think(start: Node, next: &[usize], depth: usize, width: usize, c: &Ctx) -> Op
             if count > 0 && sum / count as f32 > top { top = sum / count as f32; best = n.first; follow = n.second; }
         }
     }
-    best
+    best.map(|m| (m, follow))
 }
 
 // JSとのやり取り用の領域
