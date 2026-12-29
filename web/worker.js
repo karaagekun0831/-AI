@@ -26,6 +26,21 @@ function playVs(wasm,w,opp,q){
   const cut=Math.min(p.send,p.pend);p.pend-=cut;o.pend+=p.send-cut;
   if(p.out&&p.pend){const g=1023^(1<<(Math.random()*10|0)),m=Math.min(p.pend,8);p.b=p.b.slice(m).concat(Array(m).fill(g));p.pend-=m}}
  return ps[0].atk-ps[1].atk*0.5}
+const hints={};
+function fromIO(io,d){ // Rustの答えを、操作手順つきの手にする
+ if(!io[50])return null;
+ const hold=!!io[51],cells=[0,1,2,3].map(k=>[io[53+k*2],io[54+k*2]]);
+ const m=places(d.rows,hold?(d.hold||d.next[0]):d.cur,true).find(m=>sig(m.cells)==sig(cells));
+ return m?{cells,hold,tspin:!!io[52],key:m.key,prev:m.prev}:null}
+function rustPC(wasm,d){const io=new Int32Array(wasm.memory.buffer,wasm.io_ptr(),96);
+ setIO(io,{...d,ctx:{push:0},weights:[]},1,1);wasm.pc();return fromIO(io,d)}
+// 相手が2手以内に送れそうな火力
+function oppAttack(o){let best=0;
+ for(const p of [o.cur,o.hold||o.next[0]]){if(!p)continue;for(const m of places(o.rows,p,true)){
+  const [nb,n]=aLock(o.rows,m.cells),[a,bb,rn]=attack(n,m.tspin,o.b2b,o.ren,nb);let v=a;
+  for(const m2 of places(nb,o.next[p==o.cur?0:1]||o.cur,false)){const [b2,n2]=aLock(nb,m2.cells);v=Math.max(v,a+attack(n2,false,bb,rn,b2)[0])}
+  best=Math.max(best,v)}}
+ return best}
 onmessage=async e=>{
  try{
   if(e.data.type=='train'){const w=await ready;postMessage({id:e.data.id,score:playVs(w,e.data.weights,e.data.opp,e.data.q)});return}
@@ -35,14 +50,23 @@ onmessage=async e=>{
   const d=e.data,wasm=await ready,lv=+d.level;
   let [depth,width,miss]=LEVEL[lv];
   if(Math.random()<miss){depth=1;width=1}
-  let mv=null,name=null;
-  if(lv>=75){mv=pcFind(d.rows,d.cur,d.hold,d.next);if(mv)name='pc'}
+  let mv=null,name=null,note='';
+  const height=r=>{const y=r.findIndex(v=>v);return y<0?0:24-y};
+  if(lv>=75&&d.opp){ // 相手を読む
+   const inc=oppAttack(d.opp),me=height(d.rows);
+   if(rustPC(wasm,d.opp)){d.ctx.push=8;d.ctx.wait=false;note='相手のパフェを邪魔します'}
+   else if(me+d.pending+inc>=17){d.ctx.wait=false;d.ctx.push=4;note='危険なので相殺します'}
+   else if(d.pending>0){d.ctx.wait=true;note='ぎりぎりまで受けます'}
+  }
+  if(lv>=75){mv=rustPC(wasm,d);if(mv)name='pc'}
   if(!mv&&d.opening){mv=pcOpen(d.rows,d.cur,d.hold,d.next);if(mv)name='pc'}
   if(!mv&&lv>=50&&!d.ctx.ren){mv=book(d.rows,d.cur,d.hold,d.next,d.book);if(mv)name=mv.name}
   if(!mv){
-   const io=new Int32Array(wasm.memory.buffer,wasm.io_ptr(),64);
+   const io=new Int32Array(wasm.memory.buffer,wasm.io_ptr(),96);
    setIO(io,lv>=75?d:{...d,bag:''},depth,width);
+   const h=hints[d.who];io[72]=h?1:0;if(h)h.forEach((v,i)=>io[64+i]=v);
    wasm.search();
+   hints[d.who]=io[50]&&io[81]?[...io.slice(73,81)]:null;
    if(io[50]){
     const hold=!!io[51],cells=[0,1,2,3].map(k=>[io[53+k*2],io[54+k*2]]);
     const piece=hold?(d.hold||d.next[0]):d.cur,m=places(d.rows,piece,true).find(m=>sig(m.cells)==sig(cells));
@@ -54,6 +78,6 @@ onmessage=async e=>{
    if(m)mv={cells:m.cells,hold:false,tspin:m.tspin,key:m.key,prev:m.prev}}
   let path=[];
   if(mv)for(let k=mv.key;mv.prev.has(k);k=mv.prev.get(k)[0])path.unshift(mv.prev.get(k)[1]);
-  postMessage({id:d.id,name,mv:mv&&{cells:mv.cells,hold:mv.hold,path}});
+  postMessage({id:d.id,name,note,mv:mv&&{cells:mv.cells,hold:mv.hold,path}});
  }catch(err){postMessage({id:e.data.id,error:String(err)})}
 };
