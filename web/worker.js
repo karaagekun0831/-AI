@@ -49,6 +49,9 @@ onmessage=async e=>{
     if(m)mv={cells,hold,tspin:!!io[52],key:m.key,prev:m.prev};
    }
   }
+  // 良い手がなくても、置ける場所が残っていれば続ける
+  if(!mv){const low=m=>Math.max(...m.cells.map(c=>c[1]));const m=places(d.rows,d.cur,true).sort((a,b)=>low(b)-low(a))[0];
+   if(m)mv={cells:m.cells,hold:false,tspin:m.tspin,key:m.key,prev:m.prev}}
   let path=[];
   if(mv)for(let k=mv.key;mv.prev.has(k);k=mv.prev.get(k)[0])path.unshift(mv.prev.get(k)[1]);
   postMessage({id:d.id,name,mv:mv&&{cells:mv.cells,hold:mv.hold,path}});
