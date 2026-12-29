@@ -110,7 +110,7 @@ fn holes(b: &Board) -> (f32, f32) {
     (h as f32, cov as f32)
 }
 
-fn shape_score(b: &Board, w: &[f32; 10]) -> f32 {
+fn shape_score(b: &Board, w: &[f32; 13]) -> f32 {
     let mut h = [0i32; 10];
     for x in 0..10 { if let Some(y) = (0..24).find(|&y| b[y] >> x & 1 == 1) { h[x] = 24 - y as i32; } }
     let well = (0..10).min_by_key(|&x| h[x]).unwrap();
@@ -163,6 +163,19 @@ fn well(b: &Board) -> f32 {
     }
     n as f32 * 2.0
 }
+/// 一番上の穴を掘り出すまでに、上に積もっているブロックの数
+fn dig_cost(b: &Board) -> u32 {
+    let mut above = 0u32;
+    let mut cells = 0;
+    for y in 0..24 {
+        if above & !b[y] & FULL != 0 {
+            return cells;
+        }
+        above |= b[y];
+        cells += b[y].count_ones();
+    }
+    0
+}
 /// REN用: 右4列を空けて左6列を積む
 fn ren_score(b: &Board, lines: i32, ren: i32, fire: bool) -> f32 {
     let ready = b.iter().filter(|&&r| r & 63 == 63).count() as f32;
@@ -175,7 +188,7 @@ fn ren_score(b: &Board, lines: i32, ren: i32, fire: bool) -> f32 {
     ready * 5.0 + cells as f32 * 1.5 - holes(&left).0 * 30.0 - off * 6.0 - if lines > 0 { 25.0 } else { 0.0 }
 }
 
-struct Ctx { dig: bool, bag: i32, push: f32, wait: bool, ren: i32, w: [f32; 10] }
+struct Ctx { dig: bool, bag: i32, push: f32, wait: bool, ren: i32, w: [f32; 13] }
 #[derive(Clone, Copy)]
 struct Node { score: f32, rew: f32, b: Board, cur: Option<usize>, hold: Option<usize>, i: usize, b2b: bool, ren: i32, first: Option<(Place, bool)> }
 
@@ -218,6 +231,9 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
                     if tst(&after) { s += 8.0; }
                 }
                 if n.first.is_none() && l == 0 && tst(&nb) { s += 14.0; }
+                s += w[10] * nb.iter().filter(|r| r.count_ones() >= 8).count() as f32;
+                if n.b2b && !b2b { s += w[11]; }
+                s += w[12] * dig_cost(&nb) as f32;
                 s + if b2b { w[8] } else { 0.0 } + if hold == Some(T) { 3.0 } else { 0.0 }
             };
             out.push(Node { score, rew, b: nb, cur: next.get(i).copied(), hold, i: i + 1, b2b, ren,
@@ -234,6 +250,8 @@ fn think(start: Node, next: &[usize], depth: usize, width: usize, c: &Ctx) -> Op
         for n in &beam { expand(n, next, c, &mut out); }
         if out.is_empty() { break; }
         out.sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
+        let mut seen = std::collections::HashSet::new();
+        out.retain(|n| seen.insert((n.b, n.cur, n.hold, n.i, n.b2b, n.ren)));
         out.truncate(width);
         best = out[0].first;
         beam = out;
@@ -271,8 +289,9 @@ pub extern "C" fn search() {
     for y in 0..24 { b[y] = io[y] as u32; }
     let piece = |v: i32| if (0..7).contains(&v) { Some(v as usize) } else { None };
     let next: Vec<usize> = (0..io[26].clamp(0, 5) as usize).filter_map(|k| piece(io[27 + k])).collect();
-    let mut w = [0.0f32; 10];
+    let mut w = [0.0f32; 13];
     for k in 0..10 { w[k] = io[39 + k] as f32 / 1000.0; }
+    for k in 0..3 { w[10 + k] = io[61 + k] as f32 / 1000.0; }
     let dig = b.iter().filter(|r| r.count_ones() == 9).count() >= 3;
     let c = Ctx { dig, bag: io[60], push: io[36] as f32, wait: io[37] != 0, ren: io[38], w };
     let start = Node { score: 0.0, rew: 0.0, b, cur: piece(io[24]), hold: piece(io[25]), i: 0, b2b: io[32] != 0, ren: io[33], first: None };
