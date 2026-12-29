@@ -203,6 +203,7 @@ function pcSolve(rows,cur,hold,next,guess,unseen,minWin){
  const f=[0,1,2,3].map(y=>rows[23-y]);if(rows.slice(0,20).some(r=>r))return null;
  const filled=f.reduce((n,r)=>{while(r){r&=r-1;n++}return n},0),known=[cur,...next];
  let H=filled?Math.max(1,f.reduce((t,r,y)=>r?y+1:t,0)):4;
+ let pick=null,rate=0;
  for(;H<=4;H++){const need=(H*10-filled)/4;if(!Number.isInteger(need)||need<1)continue;
   if(!guess&&need>known.length+(hold?1:0))continue;
   // 見えない先のミノを想定する
@@ -213,7 +214,7 @@ function pcSolve(rows,cur,hold,next,guess,unseen,minWin){
   add(cur,hold,1,false);if(hold){if(hold!=cur)add(hold,cur,1,true)}else if(next[0])add(next[0],cur,2,true);
   let list=cand;const run=(from,to,limit)=>{for(const c of list)for(let s=from;s<to&&s<samples.length;s++)if(pcDFS(c.g,c.n,samples[s],c.j,c.h,new Set(),{n:limit}))c.win++};
   const sorted=()=>list.sort((a,b)=>b.win-a.win||a.mv.y-b.mv.y||a.mv.x-b.mv.x);
-  run(0,3,1500);list=sorted().slice(0,8);run(3,8,4000);list=sorted().slice(0,3);if(!list[0]||list[0].win<Math.min(8,samples.length))run(8,18,10000); /* 全部成功なら打ち切る */
-  const best=sorted()[0];
-  if(best&&best.win&&(samples.length==1||best.win>=(minWin||1)))return {hold:best.used,cells:best.mv.cells}}
- return null}
+  run(0,3,1500);list=sorted().slice(0,8);run(3,8,4000);list=sorted().slice(0,3);const early=list[0]&&list[0].win>=Math.min(8,samples.length);if(!early)run(8,18,10000);
+  const best=sorted()[0],r=best?best.win/Math.min(early?8:18,samples.length):0;
+  if(best&&best.win&&(samples.length==1||best.win>=(minWin||1))&&r>rate){rate=r;pick={hold:best.used,cells:best.mv.cells};if(r>=0.9)break}}
+ return pick}
