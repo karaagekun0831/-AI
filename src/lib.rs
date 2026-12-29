@@ -296,6 +296,31 @@ fn side_stack(b: &Board) -> bool {
         lo >= 2 && hi - lo <= 1 && side <= hi + 2 && h[narrow..narrow + 3].iter().min().unwrap() < &lo
     })
 }
+/// 穴を作らずに置ける場所がないミノの種類の数
+fn stuck_pieces(b: &Board) -> u32 {
+    let mut h = [0i32; 10];
+    for x in 0..10 { if let Some(y) = (0..24).find(|&y| b[y] >> x & 1 == 1) { h[x] = 24 - y as i32; } }
+    let mut stuck = 0;
+    for p in 0..7 {
+        let fits = (0..4).any(|r| {
+            let s = shape_of(p, r);
+            (-2..10i32).any(|x| {
+                let mut low = [-1i32; 4];
+                for &(cx, cy) in &s { low[cx as usize] = low[cx as usize].max(cy); }
+                let mut level = None;
+                (0..4).all(|cx| {
+                    if low[cx] < 0 { return true; }
+                    let col = x + cx as i32;
+                    if !(0..10).contains(&col) { return false; }
+                    let v = h[col as usize] + low[cx];
+                    *level.get_or_insert(v) == v
+                })
+            })
+        });
+        if !fits { stuck += 1; }
+    }
+    stuck
+}
 /// REN用: 右4列を空けて左6列を積む
 fn ren_score(b: &Board, lines: i32, ren: i32, fire: bool) -> f32 {
     let ready = b.iter().filter(|&&r| r & 903 == 903).count() as f32;
@@ -337,7 +362,8 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
             if c.ren == 0 {
                 rew += w[6] * af * 0.8 + if l == 4 { 7.0 } else { 0.0 };
                 let low = nb.iter().filter(|&&r| r != 0).count() < 13;
-                if l >= 1 && l <= 3 && !m.tspin && low && !c.dig { rew -= 18.0; }
+                let safe = nb.iter().filter(|&&r| r != 0).count() < 9;
+                if l >= 1 && l <= 3 && !m.tspin && low && (!c.dig || safe) { rew -= 18.0; }
                 // 空けている縦穴を、消さずに塞ぐ置き方は地形が悪くなる
                 let (col, ready) = well_info(&n.b);
                 if l == 0 && ready >= 2 && m.cells.iter().any(|q| col >> q.0 & 1 == 1) { rew -= 9.0; }
@@ -398,6 +424,7 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
                 if n.b2b && !b2b { s += w[11] - 4.0; }
                 s += w[12] * dig_cost(&nb) as f32;
                 s += well(&after) - dirty * 3.0;
+                s -= stuck_pieces(&after) as f32 * 2.5;
                 // 掘り: 穴の上の積み、埋まった穴、残りのお邪魔段が少ないほど良い
                 if c.dig {
                     let rows = nb.iter().filter(|r| r.count_ones() == 9).count() as f32;
