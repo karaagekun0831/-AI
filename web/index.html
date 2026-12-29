@@ -15,7 +15,7 @@ button,select{font-size:1rem;padding:6px 16px}
 <label>モード <select id="mode"><option value="vs">自分 対 AI</option><option value="watch">AI 対 AI（観戦）</option></select></label>
 <label>AIの出力 <select id="level"><option value="25">25%</option><option value="50">50%</option><option value="75" selected>75%</option><option value="100">100%</option></select></label>
 <button id="pause">中断 (Esc)</button> <button id="quit">対戦をやめる</button>
-<label>AIのテンプレ <select id="tpl"><option value="auto">開幕TDモード（おまかせ）</option><option value="honey">開幕TD：はちみつ砲</option><option value="meisou">開幕TD：迷走砲</option><option value="pc">開幕パフェモード</option><option value="ren">開幕中開けモード</option><option value="none">使わない</option></select></label>
+<label>AIのテンプレ <select id="tpl"><option value="auto">開幕TDモード</option><option value="pc">開幕パフェモード</option><option value="ren">開幕中開けモード</option><option value="none">何もなし</option></select></label>
 <button id="train">AIを学習させる</button> <button id="reset">学習を忘れる（3秒長押し）</button></p>
 <details><summary>操作の設定（キーコン）</summary><p id="keys"></p><p><label>横移動が連続するまで(ms) <input id="das" type="number" min="0" style="width:5em"></label> <label>連続の間隔(ms) <input id="arr" type="number" min="5" style="width:5em"></label> <label>ソフトドロップの間隔(ms) <input id="sd" type="number" min="5" style="width:5em"></label></p></details>
 <p><button id="bench">強さを測る</button> <label><input type="checkbox" id="online" checked>対戦中も学習</label> <label><input type="checkbox" id="renrise" checked>REN中もお邪魔がせり上がる</label></p>
@@ -60,7 +60,7 @@ function lock(g,cells,p,ts,mini){
   if(g.b.every(r=>r.every(c=>!c)))a=10;
   const label=g.b.every(r=>r.every(c=>!c))?'ALL CLEAR':(ts||mini?'T-SPIN '+(mini?'MINI ':''):'')+['','SINGLE','DOUBLE','TRIPLE','TETRIS'][n];
   g.atk=(g.atk||0)+a;g.fx={t:performance.now(),rows:gone,label,a,sub:[hard&&g.b2b?'B2B':'',g.ren?g.ren+' REN':''].join(' ')};
-  g.dpc=label=='ALL CLEAR';g.b2b=hard;const cut=Math.min(a,g.pending);g.pending-=cut;g.sent+=a-cut;if(a>cut)g.queue.push({n:a-cut,at:g.stun})}
+  g.dpc=label=='ALL CLEAR';if(g.dpc){g.opening=true;g.plan=null}g.b2b=hard;const cut=Math.min(a,g.pending);g.pending-=cut;g.sent+=a-cut;if(a>cut)g.queue.push({n:a-cut,at:g.stun})}
  else g.ren=-1;
  if(!n||renrise.checked){const hole=Math.random()*10|0;
   for(;g.pending;g.pending--){g.b.shift();g.b.push(Array.from({length:10},(_,x)=>x==hole?'':'G'))}}
@@ -116,8 +116,8 @@ async function aiTurn(id,idx){
   if(g.plan)ctx.ren=g.plan;
   if(g.opening&&(height(g)>4||g.pending>0||(g.dpc&&height(g)==0)))g.opening=false;
   const k=(g.drawn+5)%7,seen=[g.last,...q].slice(6-k),bag=[...'IJLOSTZ'].filter(p=>!seen.includes(p)).join('');
-  const res=await ask({who:idx,garbage:g.b.filter(r=>r.includes('G')).length,pending:g.pending+you.queue.reduce((a,x)=>a+x.n,0),opp:{rows:rows(you),cur:you.m.p,hold:you.hold,next:you.q.slice(0,5),b2b:you.b2b,ren:you.ren},bag,rows:rows(g),cur:g.m.p,hold:g.hold,next:q,b2b:g.b2b,ren:g.ren,weights,ctx,level:level.value,opening:g.opening,
-   book:tpl.value=='none'?'none':g.dpc?'dpc':['pc','ren'].includes(tpl.value)?'none':tpl.value});
+  const res=await ask({who:idx,garbage:g.b.filter(r=>r.includes('G')).length,pending:g.pending+you.queue.reduce((a,x)=>a+x.n,0),opp:{rows:rows(you),cur:you.m.p,hold:you.hold,next:you.q.slice(0,5),b2b:you.b2b,ren:you.ren},bag,rows:rows(g),cur:g.m.p,hold:g.hold,next:q,b2b:g.b2b,ren:g.ren,weights,ctx,level:level.value,opening:g.opening,td:tpl.value=='auto',
+   book:tpl.value=='none'?'none':['pc','ren'].includes(tpl.value)?'none':tpl.value});
   if(!running||id!=game)return;
   if(res.error){running=false;msg.textContent='AIを読み込めません: '+res.error;return}
   while(running&&id==game&&(paused||stunned(g)))await nap(16);
