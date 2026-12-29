@@ -49,7 +49,8 @@ onmessage=async e=>{
    postMessage({id:e.data.id,atk:p.atk,n:p.n});return}
   const d=e.data,wasm=await ready,lv=+d.level;
   let [depth,width,miss]=LEVEL[lv];
-  if(Math.random()<miss){depth=1;width=1}
+  if(Math.random()<miss&&!d.ctx.ren){depth=1;width=1}
+  if(d.ctx.ren=='fire'){depth=6;width=Math.max(width,8)*3} // 連鎖中は広く読んで途切れさせない
   // お邪魔が多いときは、読む幅を倍にして掘り方を探す
   if(lv>=75&&d.garbage>=2)width*=2;
   let mv=null,name=null,note='';
@@ -61,8 +62,7 @@ onmessage=async e=>{
    else if((d.pending>0||inc>=4)&&me+d.pending+inc<=15){d.ctx.wait=true;d.ctx.push=0;note='相殺を外すために積んでいます'}
   }
   // 1) DPCの形 → 2) パフェ → 3) テンプレ
-  if(d.book=='dpc'){mv=book(d.rows,d.cur,d.hold,d.next,'dpc');if(mv)name=mv.name}
-  if(!mv&&!d.ctx.ren&&!d.ctx.wait&&(lv>=75||d.opening)){const r=pcSolve(d.rows,d.cur,d.hold,d.next,d.opening,d.bag);
+  if(!mv&&!d.ctx.ren&&(d.td||d.opening||lv>=75&&!d.ctx.wait)){const r=pcSolve(d.rows,d.cur,d.hold,d.next,d.opening||d.td,d.bag,d.opening?1:5);
    if(r){const m=places(d.rows,r.hold?(d.hold||d.next[0]):d.cur,true).find(m=>sig(m.cells)==sig(r.cells));
     if(m){mv={cells:r.cells,hold:r.hold,tspin:false,key:m.key,prev:m.prev};name='pc'}}}
   if(!mv&&lv>=50&&!d.ctx.ren&&!d.ctx.wait){mv=book(d.rows,d.cur,d.hold,d.next,d.book);if(mv)name=mv.name}
