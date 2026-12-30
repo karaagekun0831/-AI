@@ -22,6 +22,7 @@ button,select{font-size:1rem;padding:6px 16px}
 <p><button id="bench">強さを測る</button> <label><input type="checkbox" id="online" checked>対戦中も学習</label> <label><input type="checkbox" id="renrise" checked>REN中もお邪魔がせり上がる</label></p>
 <p><label>RENを組む最低数 <select id="minren"><option>5</option><option>6</option><option selected>7</option><option>8</option><option>10</option></select></label></p>
 <p><label>曲を追加 <input type="file" id="songs" accept="audio/*" multiple></label> <button id="skip">次の曲</button> <label>音量 <input type="range" id="vol" min="0" max="100" value="40"></label> <span id="song"></span></p>
+<p id="fire"></p>
 <p id="found"></p>
 <p id="stats"></p>
 <p id="log" aria-live="polite"></p>
@@ -129,7 +130,7 @@ async function aiTurn(id,idx){
   if(g.plan)ctx.ren=g.plan;
   if(g.opening&&(height(g)>4||g.pending>0||(g.dpc&&height(g)==0)))g.opening=false;
   const k=(g.drawn+5)%7,seen=[g.last,...q].slice(6-k),bag=[...'IJLOSTZ'].filter(p=>!seen.includes(p)).join('');
-  const res=await ask({patterns:topPatterns(),who:idx,garbage:g.b.filter(r=>r.includes('G')).length,pending:g.pending+you.queue.reduce((a,x)=>a+x.n,0),opp:{rows:rows(you),cur:you.m.p,hold:you.hold,next:you.q.slice(0,5),b2b:you.b2b,ren:you.ren},bag,rows:rows(g),cur:g.m.p,hold:g.hold,next:q,b2b:g.b2b,ren:g.ren,weights,ctx,level:level.value,opening:g.opening,td:g.type=='auto',early:g.drawn<=30,cleared:!!g.cleared&&g.drawn<=35,
+  const res=await ask({patterns:topPatterns(),who:idx,garbage:g.b.filter(r=>r.includes('G')).length,pending:g.pending+you.queue.reduce((a,x)=>a+x.n,0),opp:{rows:rows(you),cur:you.m.p,hold:you.hold,next:you.q.slice(0,5),b2b:you.b2b,ren:you.ren},bag,rows:rows(g),cur:g.m.p,hold:g.hold,next:q,b2b:g.b2b,ren:g.ren,weights,ctx,level:level.value,opening:g.opening,td:g.type=='auto',early:g.drawn<=45,cleared:!!g.cleared&&g.drawn<=35,
    book:g.type=='none'?'none':['pc','ren'].includes(g.type)?'none':g.type});
   if(!running||id!=game)return;
   if(res.error){running=false;msg.textContent='AIを読み込めません: '+res.error;return}
@@ -137,7 +138,7 @@ async function aiTurn(id,idx){
   if(!running||id!=game)return;
   if(res.name!='pc'&&res.name!='dpc')g.opening=false;
   if(res.name)log.textContent=res.name=='pc'?'AIがパーフェクトクリアをねらっています':'AIのテンプレ: '+({honey:'はちみつ砲',meisou:'迷走砲',dpc:'DPC',mid:'中盤の形',td:'中盤TD'})[res.name];
-  if(res.note)log.textContent=res.note;
+  if(res.note){log.textContent=res.note;if(res.note=='開幕TDを発火します')fire.textContent=`${idx?'AI':'AI 1'}: ${g.drawn}ミノ目で開幕TDを発火`}
   const mv=res.mv;if(!mv){over(g);break}
   const want=pieceOf(mv.cells);
   if(want&&g.m.p!=want&&(g.hold||g.q[0])==want)hold(g);
