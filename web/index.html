@@ -95,7 +95,7 @@ function draw(g,i){const c=document.getElementById('c'+i).getContext('2d');c.cle
  for(let y=2;y<24;y++)for(let x=0;x<10;x++)if(board[y][x]){const hit=anim&&g.gone.includes(y);if(!hit||Math.abs(x-4.5)<5*(1-prog/0.75))sq(75+x*25,(y-2)*25,board[y][x])}
  if(anim)for(const y of g.gone){c.fillStyle=`rgba(255,255,255,${0.8*(1-prog)})`;c.fillRect(75,(y-2)*25,250,24);for(let k=0;k<14;k++){c.fillStyle=COLOR['IOTSZJL'[k%7]];c.fillRect(200+Math.cos(k*2.4)*prog*190,(y-2)*25+12+Math.sin(k*2.4)*prog*90+prog*prog*80,5,5)}}
  if(i==0&&!watching&&!stunned(g)){const m=g.m;let gy=m.y;while(!hit(g,m.r,m.x,gy+1))gy++;
-  c.globalAlpha=.25;for(const [x,y] of SHAPES[m.p][m.r])if(gy+y>=2)sq(75+(x+m.x)*25,(gy+y-2)*25,m.p);c.globalAlpha=1}
+  c.globalAlpha=.42;for(const [x,y] of SHAPES[m.p][m.r])if(gy+y>=2)sq(75+(x+m.x)*25,(gy+y-2)*25,m.p);c.globalAlpha=1}
  if(!stunned(g))for(const [x,y] of cellsOf(g))if(y>=2)sq(75+x*25,(y-2)*25,g.m.p);
  const mini=(p,x,y)=>p&&SHAPES[p][0].forEach(([a,b])=>sq(x+a*15,y+b*15,p,15));
  c.fillStyle='#eef';c.fillText('HOLD',10,15);mini(g.hold,8,25);c.fillText('NEXT',340,15);
