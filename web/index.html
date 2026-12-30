@@ -14,7 +14,7 @@ button,select{font-size:1rem;padding:6px 16px}
 <p><button id="start">対戦をはじめる</button>
 <label>モード <select id="mode"><option value="vs">自分 対 AI</option><option value="watch">AI 対 AI（観戦）</option></select></label>
 <label>AIの出力 <select id="level"><option value="25">25%</option><option value="50">50%</option><option value="75" selected>75%</option><option value="100">100%</option></select></label>
-<button id="pause">中断 (Esc)</button> <button id="quit">対戦をやめる</button>
+<button id="pause">中断 (Esc)</button> <button id="quit">対戦をやめる</button> <label><input type="checkbox" id="again">自動で再戦</label> <span id="score"></span>
 <label>AI（AI 2）の開幕 <select id="tpl"><option value="auto">TD</option><option value="pc">パフェ</option><option value="ren">中開けREN</option><option value="none">何もなし</option></select></label> <label>型 <select id="style"><option value="0">バランス型</option><option value="1">REN型</option><option value="2">火力型</option><option value="3">パフェ型</option></select></label><br>
 <label>AI 1の開幕（観戦用） <select id="tpl1"><option value="auto">TD</option><option value="pc">パフェ</option><option value="ren">中開けREN</option><option value="none">何もなし</option></select></label> <label>型 <select id="style1"><option value="0">バランス型</option><option value="1">REN型</option><option value="2">火力型</option><option value="3">パフェ型</option></select></label>
 <button id="train">AIを学習させる</button> <button id="reset">重みだけ忘れる（3秒長押し）</button></p>
@@ -25,6 +25,8 @@ button,select{font-size:1rem;padding:6px 16px}
 <p id="fire"></p>
 <p id="found"></p>
 <p><button id="clearPat">覚えた地形だけ全部消す（3秒長押し）</button></p>
+<details><summary>地形を自分で描く</summary><p>マスを押して描きます。屋根(下が空いたブロック)が必要です。</p>
+<canvas id="draw_" width="200" height="120" style="cursor:pointer"></canvas><p><button id="drawSave">この形を覚えさせる</button> <button id="drawFlip">左右反転</button> <button id="drawClear">消す</button> <span id="drawMsg"></span></p></details>
 <details id="patBox"><summary>覚えた地形を見る</summary><div id="patList"></div></details>
 <details><summary>データの移行</summary><p><button id="exportBtn">ファイルに書き出す</button> <label>読み込む <input type="file" id="importFile" accept=".json"></label></p></details>
 <p id="stats"></p>
@@ -82,7 +84,9 @@ function lock(g,cells,p,ts,mini){
   for(;g.pending;g.pending--){g.b.shift();g.b.push(Array.from({length:10},(_,x)=>x==hole?'':'G'))}}
  if(!n&&cells.every(c=>c[1]<4))return over(g,'赤い線より上にミノを置いた');
  if(n)g.cleared=true;g.used=false;g.viewQ=g.q.slice(0,5);spawn(g)}
-function over(g,why){if(!running)return;running=false;g.lost=why||'置ける場所がない';msg.textContent=g.lost+' → '+watching?'AI '+(P.indexOf(g)==0?2:1)+' の勝ち':P.indexOf(g)==0?'AIの勝ち':'あなたの勝ち！'}
+const wins=[0,0];
+function over(g,why){if(!running)return;running=false;wins[1-P.indexOf(g)]++;score.textContent=`勝敗 ${watching?'AI 1':'あなた'} ${wins[0]} - ${wins[1]} ${watching?'AI 2':'AI'}`;
+ if(again.checked){const id=game;setTimeout(()=>{if(id==game&&!running)begin()},2500)}g.lost=why||'置ける場所がない';msg.textContent=g.lost+' → '+watching?'AI '+(P.indexOf(g)==0?2:1)+' の勝ち':P.indexOf(g)==0?'AIの勝ち':'あなたの勝ち！'}
 function draw(g,i){const c=document.getElementById('c'+i).getContext('2d');c.clearRect(0,0,400,550);
  const sq=(x,y,p,s=25)=>{c.fillStyle=COLOR[p];c.fillRect(x,y,s-1,s-1)};
  c.strokeStyle='#56609a';c.strokeRect(75,50,250,500);c.strokeRect(75,0,250,50);c.fillStyle='#ff3b4e';c.fillRect(75,49,250,2);
@@ -115,16 +119,17 @@ const ask=d=>new Promise(r=>{d.id=++seq;waits[d.id]=r;worker.postMessage(d)});
 const rows=g=>g.b.map(r=>r.reduce((v,c,x)=>c?v|1<<x:v,0));
 const height=g=>{const y=g.b.findIndex(r=>r.some(c=>c));return y<0?0:24-y};
 const midHeight=g=>{const y=g.b.findIndex(r=>r.slice(3,7).some(c=>c));return y<0?0:24-y};
+const centerCells=g=>g.b.reduce((n,r)=>n+r.slice(3,7).filter(c=>c&&c!='G').length,0);
 async function aiTurn(id,idx){
  while(running&&id==game){const g=P[idx],you=P[1-idx];
   if(paused){await nap(30);continue}
   const danger=height(you)>=12;
   const risk=threat(you),ctx={wait:!danger&&g.pending>0&&height(g)+g.pending<=16, push:danger?3:g.pending>4?2:0};
   const q=g.q.slice(0,5);
-  if(g.plan=='build'&&holesIn(rows(g))>0)g.plan=readyRows(rows(g))>=4?'fire':null; /* 汚くなったらやめる */
+  if(g.plan=='build'&&holesIn(rows(g))>(g.holeBase||0))g.plan=readyRows(rows(g))>=4?'fire':null; /* 汚くなったらやめる */
   if(g.plan=='fire'&&g.ren>=0)g.fired=true;
   if(+level.value>=75&&g.ren<0&&!g.opening&&g.type!='none'&&!g.dpc){ /* 連鎖プランを立てる */
-   if((g.type=='ren'||g.style==1&&g.drawn>15)&&!g.plan&&!g.opening&&g.drawn>15&&g.pending==0&&risk<4&&height(g)<=2&&holesIn(rows(g))==0&&height(you)<12&&(g.style==1||Math.random()<0.2)){g.plan='build';log.textContent=`AIが連鎖をねらいます: 10段積むと連鎖で約12 / そのままテトリスで約9`}
+   if((g.type=='ren'||g.style==1&&g.drawn>15)&&!g.plan&&!g.opening&&g.drawn>15&&g.pending==0&&risk<4&&(height(g)<=2||g.style==1&&height(g)<=8&&centerCells(g)<=4)&&(g.style==1||holesIn(rows(g))==0)&&height(you)<12&&(g.style==1||Math.random()<0.2)){g.plan='build';g.holeBase=holesIn(rows(g));log.textContent=`AIが連鎖をねらいます: 10段積むと連鎖で約12 / そのままテトリスで約9`}
    else if(g.plan=='fire'&&g.fired){g.plan=null;g.fired=false}}
   if(g.plan=='fire'&&g.ren>=0)g.fired=true;
   if(g.plan=='build'){const n=readyRows(rows(g)),chain=renSum(Math.round(n*0.75)),tet=Math.max(0,Math.floor(n/4)*5-1);
@@ -206,7 +211,7 @@ vol.oninput=()=>{player_.volume=vol.value/100};vol.onchange=()=>vol.blur();minre
 sd.onchange=()=>{conf.sd=+sd.value;save()};
 function setPause(v){if(!running)return;paused=v;pause.textContent=v?'再開 (Esc)':'中断 (Esc)';msg.textContent=v?'中断中':watching?'AI同士の観戦中':'対戦中';Object.keys(held).forEach(release)}
 pause.onclick=()=>{pause.blur();setPause(!paused)};
-quit.onclick=()=>{quit.blur();if(!running)return;setPause(false);running=false;game++;msg.textContent='対戦をやめました'};
+quit.onclick=()=>{quit.blur();if(!running){game++;return}setPause(false);running=false;game++;msg.textContent='対戦をやめました'};
 addEventListener('keydown',e=>{if(e.code=='Escape'&&!waiting&&!e.repeat)setPause(!paused)});
 addEventListener('blur',()=>setPause(true));
 keyUI();
@@ -273,4 +278,13 @@ importFile.onchange=async()=>{try{const d=JSON.parse(await importFile.files[0].t
  if(d.patterns){for(const k in d.patterns)if(Number.isInteger(+k)&&Number.isFinite(d.patterns[k]))patterns[+k]=d.patterns[k];savePat()}
  if(d.keys){for(const k in conf)if(typeof d.keys[k]==typeof conf[k])conf[k]=d.keys[k];save();keyUI()}
  log.textContent='データを読み込みました'}catch(e){log.textContent='読み込めませんでした: '+e.message}importFile.value=''};
+const art=Array.from({length:6},()=>Array(10).fill(0));
+function paint(){const c=draw_.getContext('2d');art.forEach((r,y)=>r.forEach((v,x)=>{c.fillStyle=v?'#b65cff':'#2a3158';c.fillRect(x*20,y*20,19,19)}))}
+draw_.onclick=e=>{const r=draw_.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*10|0,y=(e.clientY-r.top)/r.height*6|0;if(art[y]&&x<10){art[y][x]^=1;paint()}};
+drawClear.onclick=()=>{art.forEach(r=>r.fill(0));paint();drawMsg.textContent=''};
+drawFlip.onclick=()=>{art.forEach(r=>r.reverse());paint()};
+drawSave.onclick=()=>{const b=Array(18).fill(0).concat(art.map(r=>r.reduce((v,c,x)=>c?v|1<<x:v,0)));let n=0;
+ for(let x=0;x<7;x++){const k=patternKey(b,x);if(k){patterns[k]=Math.max(patterns[k]||0,50);n++}}
+ savePat();drawMsg.textContent=n?`${n}個の部分を覚えました`:'屋根のある部分がないので、覚えられません'};
+paint();
 </script></html>
