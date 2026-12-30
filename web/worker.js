@@ -3,9 +3,11 @@ importScripts('ai.js');
 const PIECES='IJLOSTZ';
 const LEVEL={25:[1,4,0.25],50:[2,6,0.08],75:[6,8,0],100:[6,18,0]};
 const ready=fetch('ai.wasm').then(r=>r.arrayBuffer()).then(b=>WebAssembly.instantiate(b)).then(r=>r.instance.exports);
+let PAT=[]; // 対戦から見つけた地形
 function setIO(io,d,depth,width){
  const id=p=>p?PIECES.indexOf(p):-1;
- io.fill(0);io.set(d.rows);io[24]=id(d.cur);io[25]=id(d.hold);io[26]=d.next.length;d.next.forEach((p,i)=>io[27+i]=id(p));
+ io.fill(0);io.set(d.rows);
+ const pat=(d.patterns||PAT).slice(0,48);io[99]=pat.length;pat.forEach((k,i)=>io[100+i]=k);io[24]=id(d.cur);io[25]=id(d.hold);io[26]=d.next.length;d.next.forEach((p,i)=>io[27+i]=id(p));
  io.set([d.b2b?1:0,d.ren,depth,width,d.ctx.push,d.ctx.wait?1:0,d.ctx.ren=='fire'?2:d.ctx.ren?1:0],32);
  d.weights.forEach((w,i)=>io[i<10?39+i:51+i]=Math.round(w*1000));
  io[60]=[...(d.bag||'')].reduce((m,p)=>m|1<<PIECES.indexOf(p),0)}
@@ -32,7 +34,7 @@ function fromIO(io,d){ // Rustの答えを、操作手順つきの手にする
  const hold=!!io[51],cells=[0,1,2,3].map(k=>[io[53+k*2],io[54+k*2]]);
  const m=places(d.rows,hold?(d.hold||d.next[0]):d.cur,true).find(m=>sig(m.cells)==sig(cells));
  return m?{cells,hold,tspin:!!io[52],key:m.key,prev:m.prev}:null}
-function rustPC(wasm,d){const io=new Int32Array(wasm.memory.buffer,wasm.io_ptr(),96);
+function rustPC(wasm,d){const io=new Int32Array(wasm.memory.buffer,wasm.io_ptr(),160);
  setIO(io,{...d,ctx:{push:0},weights:[]},1,1);wasm.pc();return fromIO(io,d)}
 // 相手が2手以内に送れそうな火力
 function oppAttack(o){let best=0;
@@ -43,6 +45,7 @@ function oppAttack(o){let best=0;
  return best}
 onmessage=async e=>{
  try{
+  if(e.data.patterns)PAT=e.data.patterns;
   if(e.data.type=='train'){const w=await ready;postMessage({id:e.data.id,score:playVs(w,e.data.weights,e.data.opp,e.data.q)});return}
   if(e.data.type=='bench'){const w=await ready,p=newPlayer(e.data.weights,e.data.q);let alive=true;
    while(alive&&p.n<200){alive=step(w,p,6,18);if(alive&&p.n%14==0){const g=1023^(1<<(p.n/14%10));p.b=p.b.slice(2).concat([g,g])}}
@@ -62,9 +65,14 @@ onmessage=async e=>{
    else if((d.pending>0||inc>=4)&&me+d.pending+inc<=15){d.ctx.wait=true;d.ctx.push=0;note='相殺を外すために積んでいます'}
   }
   // 1) DPCの形 → 2) パフェ → 3) テンプレ
+  // 開幕TD: 2ライン以上のT-Spinが撃てるなら、必ず撃つ
+  if(d.td&&d.early&&(d.cur=='T'||(d.hold||d.next[0])=='T')){
+   const t=places(d.rows,'T',true).filter(m=>m.tspin).map(m=>({m,n:aLock(d.rows,m.cells)[1]})).filter(v=>v.n>=2).sort((a,b)=>b.n-a.n)[0];
+   if(t){mv={cells:t.m.cells,hold:d.cur!='T',tspin:true,key:t.m.key,prev:t.m.prev};note='開幕TDを発火します'}}
   // 開幕TDは組むのを優先し、あと4ミノ以内で確実に取れる簡単なパフェだけ調べる
-  const easy=!d.td||d.rows.reduce((n,r)=>{while(r){r&=r-1;n++}return n},0)>=24;
-  if(!mv&&easy&&!d.ctx.ren&&(d.td||d.opening||lv>=75&&!d.ctx.wait)){const r=pcSolve(d.rows,d.cur,d.hold,d.next,d.opening,d.bag,1);
+  const after=d.td&&d.early&&d.cleared;
+  const easy=!d.td||after||d.rows.reduce((n,r)=>{while(r){r&=r-1;n++}return n},0)>=24;
+  if(!mv&&easy&&!d.ctx.ren&&(d.td||d.opening||lv>=75&&!d.ctx.wait)){const r=pcSolve(d.rows,d.cur,d.hold,d.next,d.opening||after,d.bag,after?5:1);
    if(r){const m=places(d.rows,r.hold?(d.hold||d.next[0]):d.cur,true).find(m=>sig(m.cells)==sig(r.cells));
     if(m){mv={cells:r.cells,hold:r.hold,tspin:false,key:m.key,prev:m.prev};name='pc'}}}
   if(!mv&&lv>=50&&!d.ctx.ren&&(!d.ctx.wait||d.pending==0)){mv=book(d.rows,d.cur,d.hold,d.next,d.book);if(mv)name=mv.name}
@@ -73,7 +81,7 @@ onmessage=async e=>{
    if(height(d.opp.rows)>=12||bad>=4){d.ctx.wait=false;d.ctx.push=8;note='相手が苦しいので一気に撃ちます'}}
   d.ctx.room=d.pending==0&&height(d.rows)<=14&&(!d.opp||oppAttack(d.opp)<4);
   if(!mv){
-   const io=new Int32Array(wasm.memory.buffer,wasm.io_ptr(),96);
+   const io=new Int32Array(wasm.memory.buffer,wasm.io_ptr(),160);
    setIO(io,lv>=75?d:{...d,bag:''},depth,width);
    const h=hints[d.who];io[72]=h?1:0;if(h)h.forEach((v,i)=>io[64+i]=v);
    io[82]=d.ctx.room?1:0;
