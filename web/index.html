@@ -59,14 +59,14 @@ function drop(g){while(move(g,0,1));const m=g.m;
 let patterns={};try{patterns=JSON.parse(localStorage.getItem('patterns'))||{}}catch(e){}
 const topPatterns=()=>Object.keys(patterns).sort((a,b)=>patterns[b]-patterns[a]).slice(0,48).map(Number);
 function discover(g,cells){const old=g.hist&&g.hist[0];if(!old)return;
- const cx=Math.min(...cells.map(c=>c[0]));
- for(let x=Math.max(0,cx-1);x<=Math.min(6,cx);x++){const k=patternKey(old,x);if(k)patterns[k]=(patterns[k]||0)+1}
+ const cx=Math.min(...cells.map(c=>c[0])),q=patternScore(g.ah,old,g.b.map(r=>r.reduce((v,c,x)=>c?v|1<<x:v,0)));
+ for(let x=Math.max(0,cx-1);x<=Math.min(6,cx);x++){const k=patternKey(old,x);if(k&&q>(patterns[k]||0))patterns[k]=q} /* 評価が高いときだけ上書き */
  const keys=Object.keys(patterns);if(keys.length>400)keys.sort((a,b)=>patterns[a]-patterns[b]).slice(0,100).forEach(k=>delete patterns[k]);
  try{localStorage.setItem('patterns',JSON.stringify(patterns))}catch(e){}
  found.textContent=`覚えた地形: ${Object.keys(patterns).length}個`}
 function lock(g,cells,p,ts,mini){
- if(ts&&cells.length){const full=g.b.filter((r,y)=>r.every((c,x)=>c||cells.some(v=>v[0]==x&&v[1]==y))).length;if(full>=2)discover(g,cells)}
  g.hist=g.hist||[];g.hist.push(g.b.map(r=>r.reduce((v,c,x)=>c?v|1<<x:v,0)));if(g.hist.length>4)g.hist.shift();
+ g.ah=g.ah||[];g.ah.push(0);if(g.ah.length>4)g.ah.shift();
  for(const [x,y] of cells)g.b[y][x]=p;
  const rest=g.b.filter(r=>r.some(c=>!c)),n=24-rest.length;
  const perfect=rest.every(r=>r.every(c=>!c));
@@ -78,7 +78,7 @@ function lock(g,cells,p,ts,mini){
   let a=(ts?n*2:[0,0,1,2,4][n])+(hard&&g.b2b?1:0)+[0,0,1,1,2,2,3,3,4,4,4,5][Math.min(g.ren,11)];
   if(g.b.every(r=>r.every(c=>!c)))a=10;
   const label=g.b.every(r=>r.every(c=>!c))?'ALL CLEAR':(ts||mini?'T-SPIN '+(mini?'MINI ':''):'')+['','SINGLE','DOUBLE','TRIPLE','TETRIS'][n];
-  g.atk=(g.atk||0)+a;g.fx={t:performance.now(),rows:gone,label,a,sub:[hard&&g.b2b?'B2B':'',g.ren?g.ren+' REN':''].join(' ')};
+  g.atk=(g.atk||0)+a;g.ah[g.ah.length-1]=a;if(ts&&n>=2)discover(g,cells);g.fx={t:performance.now(),rows:gone,label,a,sub:[hard&&g.b2b?'B2B':'',g.ren?g.ren+' REN':''].join(' ')};
   g.dpc=label=='ALL CLEAR';if(g.dpc){g.pcs=(g.pcs||0)+1;g.dpcMode=g.pcs==2||g.drawn>=19&&g.drawn<=24}else if(g.drawn>(g.dpcStart||0)+14)g.dpcMode=false;if(g.dpc)g.dpcStart=g.drawn;if(g.dpc){g.opening=true;g.plan=null}g.b2b=hard;const cut=Math.min(a,g.pending);g.pending-=cut;g.sent+=a-cut;let rest_=a-cut;for(const x of P[1-P.indexOf(g)].queue){const c=Math.min(rest_,x.n);x.n-=c;rest_-=c}if(rest_>0)g.queue.push({n:rest_,at:g.stun})}
  else g.ren=-1;
  if(!n||renrise.checked){const hole=Math.random()*10|0;
@@ -283,7 +283,7 @@ function showPat(){if(!patBox.open)return;patList.innerHTML='';
  Object.keys(patterns).sort((a,b)=>patterns[b]-patterns[a]).forEach(k=>{const d=document.createElement('span'),cv=document.createElement('canvas'),x=k>>16,bits=k&65535,c=cv.getContext('2d');
   d.style.cssText='display:inline-block;margin:6px';cv.width=100;cv.height=40;c.fillStyle='#0f1328';c.fillRect(0,0,100,40);
   for(let r=0;r<4;r++)for(let i=0;i<10;i++){const in_=i>=x&&i<x+4;c.fillStyle=in_?(bits>>(r*4+i-x)&1?'#b65cff':'#2a3158'):'#151a30';c.fillRect(i*10,r*10,9,9)}
-  const del=document.createElement('button');del.textContent=`価値${patterns[k]} 削除`;del.onclick=()=>{delete patterns[k];savePat()};
+  const del=document.createElement('button');del.textContent=`評価${patterns[k]} 削除`;del.onclick=()=>{delete patterns[k];savePat()};
   d.append(cv,document.createElement('br'),del);patList.append(d)});
  if(!patList.children.length)patList.textContent='まだありません'}
 patBox.ontoggle=showPat;
