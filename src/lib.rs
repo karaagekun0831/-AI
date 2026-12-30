@@ -408,7 +408,7 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
                 rew += w[6] * af * 0.8 + if l == 4 { 7.0 } else { 0.0 };
                 let low = nb.iter().filter(|&&r| r != 0).count() < 13;
                 let safe = nb.iter().filter(|&&r| r != 0).count() < 9;
-                if l >= 1 && l <= 3 && !m.tspin && low && (!c.dig || safe) { rew -= 20.0; }
+                if l >= 1 && l <= 3 && !m.tspin && low && (!c.dig || safe) && c.style != 3 { rew -= 20.0; }
                 // 空けている縦穴を、消さずに塞ぐ置き方は地形が悪くなる
                 let (col, ready) = well_info(&n.b);
                 // ドネイト: Tがすぐ来て(ホールドか次の2個)TSDが撃てるなら、縦穴を塞いでもよい
@@ -428,11 +428,11 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
             }
             if c.ren == 0 && !c.dig && l > 0 { rew -= (holes(&nb).0 - holes(&n.b).0).max(0.0) * 5.0; }
             if c.ren == 0 && !c.dig && m.tspin && l == 1 { rew -= if c.room { 18.0 } else { 4.0 }; }
-            if c.ren == 0 && !c.dig && l > 0 && n.b2b && !b2b && nb.iter().filter(|&&r| r != 0).count() < 14 { rew -= 22.0; }
+            if c.ren == 0 && c.style != 3 && l > 0 && n.b2b && !b2b && nb.iter().filter(|&&r| r != 0).count() < 16 { rew -= if c.dig { 12.0 } else { 30.0 }; }
             if c.ren == 0 && !c.dig && l >= 1 && l <= 3 && !m.tspin && nb.iter().any(|&r| r != 0)
                 && n.b.iter().filter(|&&r| r != 0).count() < 13 {
                 let better = well(&nb) > well(&n.b) || (tslot(&nb).0 >= 11.0 && tslot(&n.b).0 < 11.0);
-                if !better { rew -= 8.0; }
+                if !better && c.style != 3 { rew -= 8.0; }
             }
             // 穴を増やす置き方は、ほかの何より重く減点する
             let (tv, after_t) = tslot(&nb);
@@ -484,9 +484,11 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
                 s += well(&after) - dirty * 3.0;
                 s -= stuck_pieces(&after) as f32 * if c.style == 2 { 5.0 } else { 4.0 };
                 s -= extra_wells(&after) as f32 * 4.0;
-                if c.style == 3 { s -= (after.iter().filter(|&&r| r != 0).count() as f32 - 4.0).max(0.0) * 1.5; }
+                if c.style == 3 { s -= (after.iter().filter(|&&r| r != 0).count() as f32 - 4.0).max(0.0) * 5.0; } // パフェ型は低く保つ
+                // REN型は中央を空けておき、中開けを始められるようにする
+                if c.style == 1 { s -= after.iter().map(|r| (r & 120).count_ones()).sum::<u32>() as f32 * 1.2; }
                 s += learned(&nb, &c.pats).min(2) as f32 * 2.0;
-                if c.room { s += stack_bonus(&after, w); }
+                if c.room && c.style != 3 { s += stack_bonus(&after, w); }
                 // 掘り: 穴の上の積み、埋まった穴、残りのお邪魔段が少ないほど良い
                 if c.dig {
                     let rows = nb.iter().filter(|r| r.count_ones() == 9).count() as f32;
