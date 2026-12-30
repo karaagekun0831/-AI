@@ -340,6 +340,21 @@ fn stack_bonus(b: &Board, w: &[f32; 13]) -> f32 {
     }
     score
 }
+/// 覚えた地形(横4列×上から4段)がいくつ含まれるか。ai.js の patternKey と同じ計算
+fn learned(b: &Board, pats: &std::collections::HashSet<i32>) -> u32 {
+    if pats.is_empty() { return 0; }
+    let mut count = 0;
+    for x in 0..7usize {
+        let Some(top) = (0..24).find(|&y| b[y] >> x & 15 != 0) else { continue };
+        let mut bits = 0u32;
+        for r in 0..4 {
+            let row = if top + r < 24 { b[top + r] >> x & 15 } else { 15 };
+            bits |= row << (4 * r);
+        }
+        if pats.contains(&((x as u32 * 65536 + bits) as i32)) { count += 1; }
+    }
+    count
+}
 /// REN用: 右4列を空けて左6列を積む
 fn ren_score(b: &Board, lines: i32, ren: i32, fire: bool) -> f32 {
     let ready = b.iter().filter(|&&r| r & 903 == 903).count() as f32;
@@ -360,7 +375,7 @@ fn ren_score(b: &Board, lines: i32, ren: i32, fire: bool) -> f32 {
     ready * 5.0 + cells as f32 * 1.5 - holes(&left).0 * 30.0 - off * 8.0 - shape - if lines > 0 { 25.0 } else { 0.0 }
 }
 
-struct Ctx { room: bool, hint: Option<Cells>, dig: bool, bag: i32, push: f32, wait: bool, ren: i32, w: [f32; 13] }
+struct Ctx { pats: std::collections::HashSet<i32>, room: bool, hint: Option<Cells>, dig: bool, bag: i32, push: f32, wait: bool, ren: i32, w: [f32; 13] }
 #[derive(Clone, Copy)]
 struct Node { score: f32, rew: f32, b: Board, cur: Option<usize>, hold: Option<usize>, i: usize, b2b: bool, ren: i32, first: Option<(Place, bool)>, second: Option<Cells> }
 
@@ -437,11 +452,14 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
                     if lst && second > 4.0 { s += 3.0; }
                     if tst(&after) { s += if c.room { 18.0 } else { 10.0 }; } // 余裕があればDT砲を優先
                 }
-                if n.first.is_none() && l == 0 && tst(&nb) {
-                    s += 14.0;
-                    // TSTタワー: 1回目を撃った後にも、もう一度TSTできる
-                    if let Some(first) = places(&nb, T).into_iter().find(|p| p.tspin && lock(&nb, &p.cells).1 == 3) {
-                        if tst(&lock(&nb, &first.cells).0) { s += if c.room { 18.0 } else { 6.0 }; }
+                if n.first.is_none() && l == 0 && hold != Some(T) && tst(&nb) {
+                    // TST: 撃った後に穴が残らない形だけを狙う
+                    if let Some(shot) = places(&nb, T).into_iter().find(|p| p.tspin && lock(&nb, &p.cells).1 == 3) {
+                        let rest = lock(&nb, &shot.cells).0;
+                        if holes(&rest).0 == 0.0 {
+                            s += if c.room { 16.0 } else { 8.0 };
+                            if tst(&rest) { s += if c.room { 18.0 } else { 6.0 }; } // TSTタワー
+                        }
                     }
                 }
                 s += w[10] * nb.iter().filter(|r| r.count_ones() >= 8).count() as f32;
@@ -449,6 +467,7 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
                 s += w[12] * dig_cost(&nb) as f32;
                 s += well(&after) - dirty * 3.0;
                 s -= stuck_pieces(&after) as f32 * 2.5;
+                s += learned(&nb, &c.pats).min(2) as f32 * 2.0;
                 if c.room { s += stack_bonus(&after, w); }
                 // 掘り: 穴の上の積み、埋まった穴、残りのお邪魔段が少ないほど良い
                 if c.dig {
@@ -504,7 +523,7 @@ fn think(start: Node, next: &[usize], depth: usize, width: usize, c: &Ctx) -> Op
 }
 
 // JSとのやり取り用の領域
-static mut IO: [i32; 96] = [0; 96];
+static mut IO: [i32; 160] = [0; 160];
 #[no_mangle]
 pub extern "C" fn io_ptr() -> *mut i32 { addr_of_mut!(IO) as *mut i32 }
 
@@ -522,7 +541,8 @@ pub extern "C" fn search() {
     let mut h: Cells = [(0, 0); 4];
     for k in 0..4 { h[k] = (io[64 + k * 2], io[65 + k * 2]); }
     let hint = if io[72] != 0 { Some(h) } else { None };
-    let c = Ctx { room: io[82] != 0, hint, dig, bag: io[60], push: io[36] as f32, wait: io[37] != 0, ren: io[38], w };
+    let pats = (0..io[99].clamp(0, 48) as usize).map(|k| io[100 + k]).collect();
+    let c = Ctx { pats, room: io[82] != 0, hint, dig, bag: io[60], push: io[36] as f32, wait: io[37] != 0, ren: io[38], w };
     let start = Node { score: 0.0, rew: 0.0, b, cur: piece(io[24]), hold: piece(io[25]), i: 0, b2b: io[32] != 0, ren: io[33], first: None, second: None };
     match think(start, &next, io[34].max(1) as usize, io[35].max(1) as usize, &c) {
         Some(((m, used), follow)) => {
