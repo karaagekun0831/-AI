@@ -6,7 +6,7 @@ const ready=fetch('ai.wasm').then(r=>r.arrayBuffer()).then(b=>WebAssembly.instan
 let PAT=[]; // 対戦から見つけた地形
 function setIO(io,d,depth,width){
  const id=p=>p?PIECES.indexOf(p):-1;
- io.fill(0);io.set(d.rows);
+ io.fill(0);io.set(d.rows);io[98]=d.style||0;
  const pat=(d.patterns||PAT).slice(0,48);io[99]=pat.length;pat.forEach((k,i)=>io[100+i]=k);io[24]=id(d.cur);io[25]=id(d.hold);io[26]=d.next.length;d.next.forEach((p,i)=>io[27+i]=id(p));
  io.set([d.b2b?1:0,d.ren,depth,width,d.ctx.push,d.ctx.wait?1:0,d.ctx.ren=='fire'?2:d.ctx.ren?1:0],32);
  d.weights.forEach((w,i)=>io[i<10?39+i:51+i]=Math.round(w*1000));
@@ -48,7 +48,7 @@ onmessage=async e=>{
   if(e.data.patterns)PAT=e.data.patterns;
   if(e.data.type=='train'){const w=await ready;postMessage({id:e.data.id,score:playVs(w,e.data.weights,e.data.opp,e.data.q)});return}
   if(e.data.type=='bench'){const w=await ready,p=newPlayer(e.data.weights,e.data.q);let alive=true;
-   while(alive&&p.n<200){alive=step(w,p,6,18);if(alive&&p.n%14==0){const g=1023^(1<<(p.n/14%10));p.b=p.b.slice(2).concat([g,g])}}
+   while(alive&&p.n<100){alive=step(w,p,4,8);if(p.n%5==0)postMessage({progress:p.n});if(alive&&p.n%14==0){const g=1023^(1<<(p.n/14%10));p.b=p.b.slice(2).concat([g,g])}}
    postMessage({id:e.data.id,atk:p.atk,n:p.n});return}
   const d=e.data,wasm=await ready,lv=+d.level;
   let [depth,width,miss]=LEVEL[lv];
@@ -71,11 +71,13 @@ onmessage=async e=>{
    if(t){mv={cells:t.m.cells,hold:d.cur!='T',tspin:true,key:t.m.key,prev:t.m.prev};note='開幕TDを発火します'}}
   // 開幕TDは組むのを優先し、あと4ミノ以内で確実に取れる簡単なパフェだけ調べる
   const after=d.td&&d.early&&d.cleared;
-  const easy=!d.td||after||d.rows.reduce((n,r)=>{while(r){r&=r-1;n++}return n},0)>=24;
-  if(!mv&&easy&&!d.ctx.ren&&(d.td||d.opening||lv>=75&&!d.ctx.wait)){const r=pcSolve(d.rows,d.cur,d.hold,d.next,d.opening||after,d.bag,after?5:1);
+  const easy=d.style==3||!d.td||after||d.rows.reduce((n,r)=>{while(r){r&=r-1;n++}return n},0)>=24;
+  const empty=!d.rows.some(r=>r);
+  if(!mv&&d.dpcMode){mv=book(d.rows,d.cur,d.hold,d.next,'dpc');if(mv)name=mv.name} // 8段パフェ後はDPC
+  if(!mv&&easy&&!d.ctx.ren&&!(d.dpcMode&&empty)&&(d.style==3||d.td||d.opening||lv>=75&&!d.ctx.wait)){const r=pcSolve(d.rows,d.cur,d.hold,d.next,d.opening||after||d.style==3&&empty,d.bag,after?(d.pending?5:3):1);
    if(r){const m=places(d.rows,r.hold?(d.hold||d.next[0]):d.cur,true).find(m=>sig(m.cells)==sig(r.cells));
     if(m){mv={cells:r.cells,hold:r.hold,tspin:false,key:m.key,prev:m.prev};name='pc'}}}
-  if(!mv&&lv>=50&&!d.ctx.ren&&(!d.ctx.wait||d.pending==0)){mv=book(d.rows,d.cur,d.hold,d.next,d.book);if(mv)name=mv.name}
+  if(!mv&&!d.dpcMode&&lv>=50&&!d.ctx.ren&&(!d.ctx.wait||d.pending==0)){mv=book(d.rows,d.cur,d.hold,d.next,d.book);if(mv)name=mv.name}
   // 相手が高い、または穴が多くて掘りにくいときは一気に撃つ
   if(lv>=75&&d.opp){let above=0,bad=0;for(const r of d.opp.rows){let v=above&~r&1023;while(v){v&=v-1;bad++}above|=r}
    if(height(d.opp.rows)>=12||bad>=4){d.ctx.wait=false;d.ctx.push=8;note='相手が苦しいので一気に撃ちます'}}
