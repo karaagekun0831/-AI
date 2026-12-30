@@ -321,6 +321,25 @@ fn stuck_pieces(b: &Board) -> u32 {
     }
     stuck
 }
+/// 余裕があるときの積み込み: 高さを許し、テトリスの準備と左右のそろいを評価する
+fn stack_bonus(b: &Board, w: &[f32; 13]) -> f32 {
+    let mut h = [0i32; 10];
+    for x in 0..10 { if let Some(y) = (0..24).find(|&y| b[y] >> x & 1 == 1) { h[x] = 24 - y as i32; } }
+    if *h.iter().max().unwrap() > 14 || holes(b).0 > 1.0 { return 0.0; }
+    let (col, ready) = well_info(b);
+    let mut score = -w[0] * 0.6 * h.iter().sum::<i32>() as f32; // 高さの減点を弱める
+    if ready > 0 {
+        let well = col.trailing_zeros() as usize;
+        score += ready.min(8) as f32 * 1.5;
+        let avg = |s: &[i32]| if s.is_empty() { None } else { Some(s.iter().sum::<i32>() as f32 / s.len() as f32) };
+        if let (Some(l), Some(r)) = (avg(&h[..well]), avg(&h[well + 1..])) { score -= (l - r).abs() * 0.8; }
+    } else {
+        let left: i32 = h[..5].iter().sum();
+        let right: i32 = h[5..].iter().sum();
+        score -= (left - right).abs() as f32 / 5.0 * 0.8;
+    }
+    score
+}
 /// REN用: 右4列を空けて左6列を積む
 fn ren_score(b: &Board, lines: i32, ren: i32, fire: bool) -> f32 {
     let ready = b.iter().filter(|&&r| r & 903 == 903).count() as f32;
@@ -363,10 +382,15 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
                 rew += w[6] * af * 0.8 + if l == 4 { 7.0 } else { 0.0 };
                 let low = nb.iter().filter(|&&r| r != 0).count() < 13;
                 let safe = nb.iter().filter(|&&r| r != 0).count() < 9;
-                if l >= 1 && l <= 3 && !m.tspin && low && (!c.dig || safe) { rew -= 18.0; }
+                if l >= 1 && l <= 3 && !m.tspin && low && (!c.dig || safe) { rew -= 20.0; }
                 // 空けている縦穴を、消さずに塞ぐ置き方は地形が悪くなる
                 let (col, ready) = well_info(&n.b);
-                if l == 0 && ready >= 2 && m.cells.iter().any(|q| col >> q.0 & 1 == 1) { rew -= 9.0; }
+                // ドネイト: Tがすぐ来て(ホールドか次の2個)TSDが撃てるなら、縦穴を塞いでもよい
+                let soon = hold == Some(T) || next.iter().skip(i).take(2).any(|&q| q == T);
+                let (made, after_spin) = tslot(&nb);
+                let donate = soon && l == 0 && made >= 11.0 && tslot(&n.b).0 < 11.0 && well(&after_spin) >= 2.0;
+                if donate { rew += 6.0; } // 撃った後にテトリスの準備が戻る形だけ
+                if l == 0 && !donate && ready >= 2 && m.cells.iter().any(|q| col >> q.0 & 1 == 1) { rew -= 9.0; }
                 // 消したあとに下穴が増える(埋まる)手は避ける
                 if l > 0 && holes(&nb).0 > holes(&n.b).0 { rew -= 6.0; }
                 // 掘りREN: お邪魔があるときは、消しをつなげるほど高く評価する
@@ -377,8 +401,8 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
                 }
             }
             if c.ren == 0 && !c.dig && l > 0 { rew -= (holes(&nb).0 - holes(&n.b).0).max(0.0) * 5.0; }
-            if c.ren == 0 && !c.dig && m.tspin && l == 1 { rew -= 4.0; }
-            if c.ren == 0 && !c.dig && l > 0 && n.b2b && !b2b && nb.iter().filter(|&&r| r != 0).count() < 14 { rew -= 14.0; }
+            if c.ren == 0 && !c.dig && m.tspin && l == 1 { rew -= if c.room { 18.0 } else { 4.0 }; }
+            if c.ren == 0 && !c.dig && l > 0 && n.b2b && !b2b && nb.iter().filter(|&&r| r != 0).count() < 14 { rew -= 22.0; }
             if c.ren == 0 && !c.dig && l >= 1 && l <= 3 && !m.tspin && nb.iter().any(|&r| r != 0)
                 && n.b.iter().filter(|&&r| r != 0).count() < 13 {
                 let better = well(&nb) > well(&n.b) || (tslot(&nb).0 >= 11.0 && tslot(&n.b).0 < 11.0);
@@ -425,6 +449,7 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
                 s += w[12] * dig_cost(&nb) as f32;
                 s += well(&after) - dirty * 3.0;
                 s -= stuck_pieces(&after) as f32 * 2.5;
+                if c.room { s += stack_bonus(&after, w); }
                 // 掘り: 穴の上の積み、埋まった穴、残りのお邪魔段が少ないほど良い
                 if c.dig {
                     let rows = nb.iter().filter(|r| r.count_ones() == 9).count() as f32;
