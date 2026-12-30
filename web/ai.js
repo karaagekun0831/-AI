@@ -223,3 +223,46 @@ function pcSolve(rows,cur,hold,next,guess,unseen,minWin){
   const best=sorted()[0],r=best?best.win/Math.min(early?8:18,samples.length):0;
   if(best&&best.win&&(samples.length==1||best.win>=(minWin||1))&&r>rate){rate=r;pick={hold:best.used,cells:best.mv.cells};if(r>=0.9)break}}
  return pick}
+
+// 自分で描いた形(テンプレ)を組む。どのミノで埋めるかはAIが決める
+// shapes: [{rows:[上の段, …, 下の段]}]  各段は10ビット
+function shapeBuild(b,cur,held,next,shapes){
+ let top=b.findIndex(r=>r);if(top<0)top=24;
+ const bits=v=>{let c=0;while(v){v&=v-1;c++}return c};
+ let best=null;const cache=new Map(); // 同じ盤面の置き場所は使い回す
+ const spots=(b,p)=>{const k=b.join()+p;let r=cache.get(k);if(!r){r=places(b,p,true);cache.set(k,r)}return r};
+ for(const s of shapes)for(const flip of [false,true]){
+  const t=s.rows.map(r=>flip?[...Array(10).keys()].reduce((v,x)=>v|(r>>x&1)<<(9-x),0):r);
+  while(t.length&&!t[0])t.shift();
+  for(let dy=0;dy<=12;dy++){ // 今の積みの上のどの高さにも合わせる
+   const y0=24-t.length-dy;if(y0<2)break;
+   // 平らな土台の列は、描いた高さより上に3段まではみ出してよい(T-Spinの穴の列は除く)
+   const free=Array(24).fill(0),hs=[];
+   for(let x=0;x<10;x++){let h=0;while(h<t.length&&t[t.length-1-h]>>x&1)h++;hs[x]=t.some((r,i)=>i<t.length-h&&r>>x&1)?0:h}
+   const mx=Math.max(...hs);
+   for(let x=0;x<10;x++)if(mx&&hs[x]==mx)for(let y=24-dy-mx-1;y>=Math.max(2,24-dy-mx-3);y--)free[y]|=1<<x;
+   if(top<y0-3)continue;
+   if(b.slice(0,y0).some((r,y)=>r&~free[y]))continue;
+   if(t.some((r,i)=>b[y0+i]&~r&~free[y0+i]))continue; // 空けておくマスが埋まっていたら使わない
+   const goal=Array(24).fill(0);t.forEach((r,i)=>goal[y0+i]=r&~b[y0+i]);
+   const left=goal.reduce((n,r)=>n+bits(r),0);if(left<4)continue;
+   const done=t.reduce((n,r)=>n+bits(r),0)-left;
+   let nodes=0;const memo=new Map();
+   const dfs=(b,g,c,h,i)=>{
+    const key=b.join()+c+h+i;if(memo.has(key))return memo.get(key);
+    let res={n:0,move:null};
+    if(c&&++nodes<120){const ch=[[c,h,i,false]];
+     if(h)ch.push([h,c,i,true]);else if(i<next.length)ch.push([next[i],c,i+1,true]);
+     for(const [p,nh,ni,used] of ch)for(const m of spots(b,p)){
+      const inside=m.cells.filter(([x,y])=>g[y]>>x&1).length;
+      if(inside<2||!m.cells.every(([x,y])=>g[y]>>x&1||free[y]>>x&1))continue;
+      const [nb,lines]=aLock(b,m.cells);if(lines)continue;
+      const ng=g.slice();for(const [x,y] of m.cells)ng[y]&=~(1<<x);
+      if(m.cells.some(([x,y])=>y<23&&ng[y+1]>>x&1))continue; // 下に埋める予定の穴を残さない
+      const sub=dfs(nb,ng,next[ni],nh,ni+1),n=sub.n+inside/4-(p=='T'?0.3:0); // TはT-Spin用に温存
+      if(n>res.n)res={n,move:{cells:m.cells,hold:used,tspin:false,key:m.key,prev:m.prev}}}}
+    memo.set(key,res);return res};
+   const r=dfs(b,goal,cur,held,0),need=Math.min(1.5,left/8);
+   if(r.move&&r.n>=need){const score=r.n*4+done-dy*0.1;if(!best||score>best.score)best={score,move:r.move}}
+  }}
+ return best&&best.move}
