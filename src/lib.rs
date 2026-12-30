@@ -128,7 +128,7 @@ fn holes(b: &Board) -> (f32, f32) {
     (h as f32, cov as f32)
 }
 
-fn shape_score(b: &Board, w: &[f32; 13]) -> f32 {
+fn shape_score(b: &Board, w: &[f32; 40]) -> f32 {
     let mut h = [0i32; 10];
     for x in 0..10 { if let Some(y) = (0..24).find(|&y| b[y] >> x & 1 == 1) { h[x] = 24 - y as i32; } }
     let well = (0..10).min_by_key(|&x| h[x]).unwrap();
@@ -322,7 +322,7 @@ fn stuck_pieces(b: &Board) -> u32 {
     stuck
 }
 /// 余裕があるときの積み込み: 高さを許し、テトリスの準備と左右のそろいを評価する
-fn stack_bonus(b: &Board, w: &[f32; 13]) -> f32 {
+fn stack_bonus(b: &Board, w: &[f32; 40]) -> f32 {
     let mut h = [0i32; 10];
     for x in 0..10 { if let Some(y) = (0..24).find(|&y| b[y] >> x & 1 == 1) { h[x] = 24 - y as i32; } }
     if *h.iter().max().unwrap() > 14 || holes(b).0 > 1.0 { return 0.0; }
@@ -366,6 +366,49 @@ fn extra_wells(b: &Board) -> u32 {
     }).count() as u32;
     deep.saturating_sub(1)
 }
+/// 2ライン以上のT-Spinが回し入れで撃てる形か (蹴りを使う形も含む)
+fn spin_ready(b: &Board) -> bool {
+    b.iter().filter(|r| r.count_ones() >= 7).count() >= 2
+        && places(b, T).iter().any(|m| m.tspin && lock(b, &m.cells).1 >= 2)
+}
+/// 打った手そのものの評価 (w[34]〜w[39])
+fn move_features(before: &Board, nb: &Board, m: &Place, p: usize, lines: i32, atk: i32, ren: i32) -> [f32; 6] {
+    let pc = lines > 0 && nb.iter().all(|&r| r == 0);
+    // 真上からまっすぐ落とせない置き方はソフトドロップが必要
+    let soft = m.cells.iter().any(|&(x, y)| (0..y).any(|yy| before[yy as usize] >> x & 1 == 1));
+    let skim = lines == 1 && !m.tspin;
+    let efficiency = if lines > 0 { (atk - lines) as f32 } else { 0.0 };
+    let waste_i = p == 0 && lines < 4 && well_info(before).1 >= 4;
+    [pc as i32 as f32, soft as i32 as f32, skim as i32 as f32, efficiency, ren.max(0) as f32, waste_i as i32 as f32]
+}
+/// 盤面の形の評価 (w[24]〜w[33])
+fn board_features(b: &Board, hold: Option<usize>) -> [f32; 10] {
+    let mut h = [0i32; 10];
+    for x in 0..10 { if let Some(y) = (0..24).find(|&y| b[y] >> x & 1 == 1) { h[x] = 24 - y as i32; } }
+    let (col, ready) = well_info(b);
+    let edge = if ready > 0 { (col.trailing_zeros() as f32 - 4.5).abs() } else { 0.0 };
+    let mut column_changes = 0;
+    for y in 1..24 { column_changes += (b[y] ^ b[y - 1]).count_ones(); }
+    let mut parity = 0i32;
+    for y in 0..24usize {
+        for x in 0..10usize {
+            if b[y] >> x & 1 == 1 { parity += if (x + y) % 2 == 0 { 1 } else { -1 }; }
+        }
+    }
+    let flat = (0..9).filter(|&x| h[x] == h[x + 1]).count();
+    let middle = h[3..7].iter().map(|&v| (v - 10).max(0)).sum::<i32>();
+    // S・Zをすき間なく置ける場所があるか
+    let s_ok = (0..8).any(|x| h[x + 1] == h[x] && h[x + 2] == h[x] + 1) || (0..9).any(|x| h[x + 1] == h[x] - 1);
+    let z_ok = (0..8).any(|x| h[x] == h[x + 1] + 1 && h[x + 2] == h[x + 1]) || (0..9).any(|x| h[x + 1] == h[x] + 1);
+    let mut above = 0u32;
+    let mut hole_rows = 0;
+    for y in 0..24 {
+        if above & !b[y] & FULL != 0 { hole_rows += 1; }
+        above |= b[y];
+    }
+    [(ready > 0) as i32 as f32, ready.min(4) as f32, edge, column_changes as f32, parity.abs() as f32,
+     flat as f32, middle as f32, (!s_ok as i32 + !z_ok as i32) as f32, (hold == Some(0)) as i32 as f32, hole_rows as f32]
+}
 /// REN用: 右4列を空けて左6列を積む
 fn ren_score(b: &Board, lines: i32, ren: i32, fire: bool) -> f32 {
     let ready = b.iter().filter(|&&r| r & 903 == 903).count() as f32;
@@ -386,7 +429,7 @@ fn ren_score(b: &Board, lines: i32, ren: i32, fire: bool) -> f32 {
     ready * 5.0 + cells as f32 * 1.5 - holes(&left).0 * 30.0 - off * 8.0 - shape - if lines > 0 { 25.0 } else { 0.0 }
 }
 
-struct Ctx { style: i32, pats: std::collections::HashSet<i32>, room: bool, hint: Option<Cells>, dig: bool, bag: i32, push: f32, wait: bool, ren: i32, w: [f32; 13] }
+struct Ctx { style: i32, pats: std::collections::HashSet<i32>, room: bool, hint: Option<Cells>, dig: bool, bag: i32, push: f32, wait: bool, ren: i32, w: [f32; 40] }
 #[derive(Clone, Copy)]
 struct Node { score: f32, rew: f32, b: Board, cur: Option<usize>, hold: Option<usize>, i: usize, b2b: bool, ren: i32, first: Option<(Place, bool)>, second: Option<Cells> }
 
@@ -405,30 +448,30 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
             let af = a as f32;
             let mut rew = n.rew + w[6] * af + if l > 0 && a == 0 && !c.dig { w[7] } else { 0.0 };
             if c.ren == 0 {
-                rew += w[6] * af * 0.8 + if l == 4 { 7.0 } else { 0.0 };
+                rew += w[6] * af * 0.8 + if l == 4 { 7.0 * w[13] } else { 0.0 };
                 let low = nb.iter().filter(|&&r| r != 0).count() < 13;
                 let safe = nb.iter().filter(|&&r| r != 0).count() < 9;
-                if l >= 1 && l <= 3 && !m.tspin && low && (!c.dig || safe) && c.style != 3 { rew -= 20.0; }
+                if l >= 1 && l <= 3 && !m.tspin && low && (!c.dig || safe) && c.style != 3 { rew -= 20.0 * w[14]; }
                 // 空けている縦穴を、消さずに塞ぐ置き方は地形が悪くなる
                 let (col, ready) = well_info(&n.b);
                 // ドネイト: Tがすぐ来て(ホールドか次の2個)TSDが撃てるなら、縦穴を塞いでもよい
                 let soon = hold == Some(T) || next.iter().skip(i).take(2).any(|&q| q == T);
                 let (made, after_spin) = tslot(&nb);
                 let donate = soon && l == 0 && made >= 11.0 && tslot(&n.b).0 < 11.0 && well(&after_spin) >= 2.0;
-                if donate { rew += 6.0; } // 撃った後にテトリスの準備が戻る形だけ
-                if l == 0 && !donate && ready >= 2 && m.cells.iter().any(|q| col >> q.0 & 1 == 1) { rew -= 9.0; }
+                if donate { rew += 6.0 * w[15]; } // 撃った後にテトリスの準備が戻る形だけ
+                if l == 0 && !donate && ready >= 2 && m.cells.iter().any(|q| col >> q.0 & 1 == 1) { rew -= 9.0 * w[15]; }
                 // 消したあとに下穴が増える(埋まる)手は避ける
                 if l > 0 && holes(&nb).0 > holes(&n.b).0 { rew -= 6.0; }
                 // 掘りREN: お邪魔があるときは、消しをつなげるほど高く評価する
                 if c.dig && l > 0 { rew += (ren + 1) as f32 * 4.0 + af * 2.5; } // 掘りながら火力も出す
                 if p == T {
-                    if m.tspin && l > 0 { rew += 5.0 * l as f32 - holes(&nb).0 * 1.5 + well(&nb) * 1.5; }
+                    if m.tspin && l > 0 { rew += 5.0 * w[17] * l as f32 - holes(&nb).0 * 1.5 + well(&nb) * 1.5; }
                     else { rew += w[9] - 4.0; }
                 }
             }
             if c.ren == 0 && !c.dig && l > 0 { rew -= (holes(&nb).0 - holes(&n.b).0).max(0.0) * 5.0; }
             if c.ren == 0 && !c.dig && m.tspin && l == 1 { rew -= if c.room { 18.0 } else { 4.0 }; }
-            if c.ren == 0 && c.style != 3 && l > 0 && n.b2b && !b2b && nb.iter().filter(|&&r| r != 0).count() < 16 { rew -= if c.dig { 12.0 } else { 30.0 }; }
+            if c.ren == 0 && c.style != 3 && l > 0 && n.b2b && !b2b && nb.iter().filter(|&&r| r != 0).count() < 16 { rew -= w[18] * if c.dig { 12.0 } else { 30.0 }; }
             if c.ren == 0 && !c.dig && l >= 1 && l <= 3 && !m.tspin && nb.iter().any(|&r| r != 0)
                 && n.b.iter().filter(|&&r| r != 0).count() < 13 {
                 let better = well(&nb) > well(&n.b) || (tslot(&nb).0 >= 11.0 && tslot(&n.b).0 < 11.0);
@@ -436,13 +479,16 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
             }
             // 穴を増やす置き方は、ほかの何より重く減点する
             let (tv, after_t) = tslot(&nb);
-            rew -= (holes(&after_t).0 - base_holes).max(0.0) * 9.0;
+            rew -= (holes(&after_t).0 - base_holes).max(0.0) * 9.0 * w[16];
             // きれいなドネイト: 撃ったあともテトリスの準備が残るT-Spinの形
             if c.ren == 0 && tv >= 11.0 && well(&after_t) >= 4.0 { rew += 2.0; }
             if c.style == 2 && !c.dig {
                 if m.tspin && l >= 2 { rew += 8.0; }
                 if l == 4 { rew += 6.0; }
                 if l >= 1 && l <= 3 && !m.tspin { rew -= 6.0; }
+            }
+            if c.ren == 0 {
+                for (k, v) in move_features(&n.b, &nb, &m, p, l, a, ren).iter().enumerate() { rew += w[34 + k] * v; }
             }
             // 連鎖の発動中は、消せる手があるかぎり消し続ける
             if c.ren == 2 { rew += if l > 0 { 100.0 } else { -300.0 }; }
@@ -459,7 +505,7 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
                 let dirty = holes(&after).0;
                 if dirty > 0.0 { v *= 0.4; } // 穴がある地形で無理にT-Spinを作らない
                 if holes(&after).0 > holes(&n.b).0 { v *= 0.3; } // 撃った後が汚くなる形は低く見る
-                let mut s = rew + shape_score(&after, w) + v + well(&nb);
+                let mut s = rew + shape_score(&after, w) + v * w[21] + well(&nb);
                 if v >= 11.0 {
                     let second = tslot(&after).0;
                     s += second * 0.8;
@@ -482,12 +528,15 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
                 if n.b2b && !b2b { s += w[11] - 4.0; }
                 s += w[12] * dig_cost(&nb) as f32;
                 s += well(&after) - dirty * 3.0;
-                s -= stuck_pieces(&after) as f32 * if c.style == 2 { 5.0 } else { 4.0 };
-                s -= extra_wells(&after) as f32 * 4.0;
+                s -= stuck_pieces(&after) as f32 * 4.0 * w[19];
+                s -= extra_wells(&after) as f32 * 4.0 * w[20];
                 if c.style == 3 { s -= (after.iter().filter(|&&r| r != 0).count() as f32 - 4.0).max(0.0) * 5.0; } // パフェ型は低く保つ
                 // REN型は中央を空けておき、中開けを始められるようにする
                 if c.style == 1 { s -= after.iter().map(|r| (r & 120).count_ones()).sum::<u32>() as f32 * 1.2; }
-                s += learned(&nb, &c.pats).min(2) as f32 * 2.0;
+                s += learned(&nb, &c.pats).min(2) as f32 * 2.0 * w[22];
+                for (k, v) in board_features(&after, hold).iter().enumerate() { s += w[24 + k] * v; }
+                // Fin・NEO・ISOなど、回し入れが必要な形を実際にTを動かして調べる
+                if n.first.is_none() && l == 0 && v < 11.0 && hold != Some(T) && spin_ready(&nb) { s += 8.0 * w[23]; }
                 if c.room && c.style != 3 { s += stack_bonus(&after, w); }
                 // 掘り: 穴の上の積み、埋まった穴、残りのお邪魔段が少ないほど良い
                 if c.dig {
@@ -543,7 +592,7 @@ fn think(start: Node, next: &[usize], depth: usize, width: usize, c: &Ctx) -> Op
 }
 
 // JSとのやり取り用の領域
-static mut IO: [i32; 160] = [0; 160];
+static mut IO: [i32; 192] = [0; 192];
 #[no_mangle]
 pub extern "C" fn io_ptr() -> *mut i32 { addr_of_mut!(IO) as *mut i32 }
 
@@ -554,9 +603,11 @@ pub extern "C" fn search() {
     for y in 0..24 { b[y] = io[y] as u32; }
     let piece = |v: i32| if (0..7).contains(&v) { Some(v as usize) } else { None };
     let next: Vec<usize> = (0..io[26].clamp(0, 5) as usize).filter_map(|k| piece(io[27 + k])).collect();
-    let mut w = [0.0f32; 13];
+    let mut w = [0.0f32; 40];
     for k in 0..10 { w[k] = io[39 + k] as f32 / 1000.0; }
     for k in 0..3 { w[10 + k] = io[61 + k] as f32 / 1000.0; }
+    for k in 0..11 { w[13 + k] = io[148 + k] as f32 / 1000.0; } // 学習する倍率
+    for k in 0..16 { w[24 + k] = io[160 + k] as f32 / 1000.0; } // 追加の評価項目
     let dig = io[83] >= 2;
     let mut h: Cells = [(0, 0); 4];
     for k in 0..4 { h[k] = (io[64 + k * 2], io[65 + k * 2]); }
