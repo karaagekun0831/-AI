@@ -24,12 +24,13 @@ function step(wasm,p,depth,width){
 const newPlayer=(w,q)=>({w,q,b:Array(24).fill(0),hold:null,i:0,b2b:false,ren:-1,atk:0,n:0,pend:0});
 // 対戦形式の学習。大きな火力につながった地形も持ち帰る
 function playVs(wasm,w,opp,q){
- const ps=[newPlayer(w,q),newPlayer(opp,q)],hist=[],found={};
+ const ps=[newPlayer(w,q),newPlayer(opp,q)],hist=[],atks=[],found={};
  const end=win=>({score:(win>0?40:win<0?-40:0)+ps[0].atk-ps[1].atk*0.5,win:win||Math.sign(ps[0].atk-ps[1].atk),found});
  for(let t=0;t<70;t++)for(let k=0;k<2;k++){const p=ps[k],o=ps[1-k];
   if(k==0){hist.push(p.b.slice());if(hist.length>4)hist.shift()}
   if(!step(wasm,p,2,4))return end(k?1:-1);
-  if(k==0&&p.send>=4)for(let x=Math.max(0,p.x-1);x<=Math.min(6,p.x);x++){const key=patternKey(hist[0],x);if(key)found[key]=Math.max(found[key]||0,p.send)}
+  if(k==0){atks.push(p.send);if(atks.length>4)atks.shift()}
+  if(k==0&&p.send>=4){const q=patternScore(atks,hist[0],p.b);for(let x=Math.max(0,p.x-1);x<=Math.min(6,p.x);x++){const key=patternKey(hist[0],x);if(key)found[key]=Math.max(found[key]||0,q)}}
   const cut=Math.min(p.send,p.pend);p.pend-=cut;o.pend+=p.send-cut;
   if(p.out&&p.pend){const g=1023^(1<<(Math.random()*10|0)),m=Math.min(p.pend,8);p.b=p.b.slice(m).concat(Array(m).fill(g));p.pend-=m}}
  return end(0)}
