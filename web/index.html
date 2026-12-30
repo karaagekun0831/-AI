@@ -25,8 +25,8 @@ button,select{font-size:1rem;padding:6px 16px}
 <p id="fire"></p>
 <p id="found"></p>
 <p><button id="clearPat">覚えた地形だけ全部消す（3秒長押し）</button></p>
-<details><summary>地形を自分で描く</summary><p>マスを押して描きます。屋根(下が空いたブロック)が必要です。</p>
-<canvas id="draw_" width="200" height="120" style="cursor:pointer"></canvas><p><button id="drawSave">この形を覚えさせる</button> <button id="drawFlip">左右反転</button> <button id="drawClear">消す</button> <span id="drawMsg"></span></p></details>
+<details><summary>中盤テンプレを自分で描く</summary><p>組みたいブロックを紫にします。T-Spinの穴は空けたまま、屋根は描いてください。下の段をそろえて描きます。</p>
+<canvas id="draw_" width="200" height="160" style="cursor:pointer"></canvas><p><input id="shapeName" placeholder="名前"> <button id="drawSave">テンプレとして保存</button> <button id="drawFlip">左右反転</button> <button id="drawClear">消す</button> <span id="drawMsg"></span></p><div id="shapeList"></div></details>
 <details id="patBox"><summary>覚えた地形を見る</summary><div id="patList"></div></details>
 <details><summary>データの移行</summary><p><button id="exportBtn">ファイルに書き出す</button> <label>読み込む <input type="file" id="importFile" accept=".json"></label></p></details>
 <p id="stats"></p>
@@ -138,14 +138,14 @@ async function aiTurn(id,idx){
   if(g.plan)ctx.ren=g.plan;
   if(g.opening&&(height(g)>4||g.pending>0||(g.dpc&&height(g)==0)))g.opening=false;
   const k=(g.drawn+5)%7,seen=[g.last,...q].slice(6-k),bag=[...'IJLOSTZ'].filter(p=>!seen.includes(p)).join('');
-  const res=await ask({style:g.style,dpcMode:!!g.dpcMode,patterns:topPatterns(),who:idx,garbage:g.b.filter(r=>r.includes('G')).length,pending:g.pending+you.queue.reduce((a,x)=>a+x.n,0),opp:{rows:rows(you),cur:you.m.p,hold:you.hold,next:you.q.slice(0,5),b2b:you.b2b,ren:you.ren},bag,rows:rows(g),cur:g.m.p,hold:g.hold,next:q,b2b:g.b2b,ren:g.ren,weights,ctx,level:level.value,opening:g.opening,td:g.type=='auto',early:g.drawn<=45,cleared:!!g.cleared&&g.drawn<=35,
+  const res=await ask({shapes,style:g.style,dpcMode:!!g.dpcMode,patterns:topPatterns(),who:idx,garbage:g.b.filter(r=>r.includes('G')).length,pending:g.pending+you.queue.reduce((a,x)=>a+x.n,0),opp:{rows:rows(you),cur:you.m.p,hold:you.hold,next:you.q.slice(0,5),b2b:you.b2b,ren:you.ren},bag,rows:rows(g),cur:g.m.p,hold:g.hold,next:q,b2b:g.b2b,ren:g.ren,weights,ctx,level:level.value,opening:g.opening,td:g.type=='auto',early:g.drawn<=45,cleared:!!g.cleared&&g.drawn<=35,
    book:g.drawn>16&&g.type!='none'?'mid':g.type=='none'?'none':['pc','ren'].includes(g.type)?'none':g.type});
   if(!running||id!=game)return;
   if(res.error){running=false;msg.textContent='AIを読み込めません: '+res.error;return}
   while(running&&id==game&&(paused||stunned(g)))await nap(16);
   if(!running||id!=game)return;
   if(res.name!='pc'&&res.name!='dpc')g.opening=false;
-  if(res.name)log.textContent=res.name=='pc'?'AIがパーフェクトクリアをねらっています':'AIのテンプレ: '+({honey:'はちみつ砲',meisou:'迷走砲',dpc:'DPC',mid:'中盤の形',td:'中盤TD'})[res.name];
+  if(res.name)log.textContent=res.name=='pc'?'AIがパーフェクトクリアをねらっています':'AIのテンプレ: '+({honey:'はちみつ砲',meisou:'迷走砲',dpc:'DPC',mid:'中盤の形',mine:'自分のテンプレ',td:'中盤TD'})[res.name];
   if(res.note){log.textContent=res.note;if(res.note=='開幕TDを発火します')fire.textContent=`${idx?'AI':'AI 1'}: ${g.drawn}ミノ目で開幕TDを発火`}
   const mv=res.mv;if(!mv){over(g);break}
   const want=pieceOf(mv.cells);
@@ -272,19 +272,28 @@ function showPat(){if(!patBox.open)return;patList.innerHTML='';
  if(!patList.children.length)patList.textContent='まだありません'}
 patBox.ontoggle=showPat;
 longPress(clearPat,()=>true,()=>{patterns={};savePat()});
-exportBtn.onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({weights,patterns,keys:conf})],{type:'application/json'}));a.download='tetris-ai-data.json';a.click()};
+exportBtn.onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({weights,patterns,shapes,keys:conf})],{type:'application/json'}));a.download='tetris-ai-data.json';a.click()};
 importFile.onchange=async()=>{try{const d=JSON.parse(await importFile.files[0].text());
  if(Array.isArray(d.weights)&&d.weights.length==13&&d.weights.every(Number.isFinite)){weights=d.weights;localStorage.setItem('weights',JSON.stringify(weights))}
  if(d.patterns){for(const k in d.patterns)if(Number.isInteger(+k)&&Number.isFinite(d.patterns[k]))patterns[+k]=d.patterns[k];savePat()}
+ if(Array.isArray(d.shapes)){shapes=d.shapes.filter(validShape);saveShapes()}
  if(d.keys){for(const k in conf)if(typeof d.keys[k]==typeof conf[k])conf[k]=d.keys[k];save();keyUI()}
  log.textContent='データを読み込みました'}catch(e){log.textContent='読み込めませんでした: '+e.message}importFile.value=''};
-const art=Array.from({length:6},()=>Array(10).fill(0));
+const art=Array.from({length:8},()=>Array(10).fill(0));
+let shapes=[];try{shapes=JSON.parse(localStorage.getItem('shapes'))||[]}catch(e){}
+const validShape=v=>v&&typeof v.name=='string'&&Array.isArray(v.rows)&&v.rows.length<=8&&v.rows.every(r=>Number.isInteger(r)&&r>=0&&r<1024);
+function saveShapes(){try{localStorage.setItem('shapes',JSON.stringify(shapes))}catch(e){}
+ shapeList.innerHTML='';shapes.forEach((v,k)=>{const d=document.createElement('p'),del=document.createElement('button'),name=document.createElement('span');
+  name.textContent=v.name+' ';del.textContent='削除';del.onclick=()=>{shapes.splice(k,1);saveShapes()};
+  const load=document.createElement('button');load.textContent='表示';load.onclick=()=>{art.forEach((r,y)=>r.forEach((_,x)=>r[x]=(v.rows[y]||0)>>x&1));paint()};
+  d.append(name,load,del);shapeList.append(d)})}
 function paint(){const c=draw_.getContext('2d');art.forEach((r,y)=>r.forEach((v,x)=>{c.fillStyle=v?'#b65cff':'#2a3158';c.fillRect(x*20,y*20,19,19)}))}
-draw_.onclick=e=>{const r=draw_.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*10|0,y=(e.clientY-r.top)/r.height*6|0;if(art[y]&&x<10){art[y][x]^=1;paint()}};
+draw_.onclick=e=>{const r=draw_.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*10|0,y=(e.clientY-r.top)/r.height*8|0;if(art[y]&&x<10){art[y][x]^=1;paint()}};
 drawClear.onclick=()=>{art.forEach(r=>r.fill(0));paint();drawMsg.textContent=''};
 drawFlip.onclick=()=>{art.forEach(r=>r.reverse());paint()};
-drawSave.onclick=()=>{const b=Array(18).fill(0).concat(art.map(r=>r.reduce((v,c,x)=>c?v|1<<x:v,0)));let n=0;
- for(let x=0;x<7;x++){const k=patternKey(b,x);if(k){patterns[k]=Math.max(patterns[k]||0,50);n++}}
- savePat();drawMsg.textContent=n?`${n}個の部分を覚えました`:'屋根のある部分がないので、覚えられません'};
-paint();
+drawSave.onclick=()=>{const rows=art.map(r=>r.reduce((v,c,x)=>c?v|1<<x:v,0));
+ if(art.flat().filter(v=>v).length<8){drawMsg.textContent='8マス以上描いてください';return}
+ if(rows.includes(1023)){drawMsg.textContent='横一列がすべて埋まる段は作れません';return}
+ shapes.push({name:shapeName.value||`テンプレ${shapes.length+1}`,rows});saveShapes();drawMsg.textContent='保存しました(左右反転も自動で使います)'};
+paint();saveShapes();
 </script></html>
