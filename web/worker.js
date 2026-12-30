@@ -74,7 +74,7 @@ onmessage=async e=>{
   const easy=d.style==3||!d.td||after||d.rows.reduce((n,r)=>{while(r){r&=r-1;n++}return n},0)>=24;
   const empty=!d.rows.some(r=>r);
   if(!mv&&d.dpcMode){mv=book(d.rows,d.cur,d.hold,d.next,'dpc');if(mv)name=mv.name} // 8段パフェ後はDPC
-  if(!mv&&easy&&!d.ctx.ren&&!(d.dpcMode&&empty)&&(d.style==3||d.td||d.opening||lv>=75&&!d.ctx.wait)){const r=pcSolve(d.rows,d.cur,d.hold,d.next,d.opening||after||d.style==3&&empty,d.bag,after?(d.pending?5:3):1);
+  if(!mv&&easy&&!d.ctx.ren&&!(d.dpcMode&&empty)&&(d.style==3||d.td||d.opening||lv>=75&&!d.ctx.wait)){const r=pcSolve(d.rows,d.cur,d.hold,d.next,d.opening||after||d.style==3,d.bag,d.style==3?(empty?1:3):after?(d.pending?5:3):1);
    if(r){const m=places(d.rows,r.hold?(d.hold||d.next[0]):d.cur,true).find(m=>sig(m.cells)==sig(r.cells));
     if(m){mv={cells:r.cells,hold:r.hold,tspin:false,key:m.key,prev:m.prev};name='pc'}}}
   if(!mv&&!d.dpcMode&&lv>=50&&!d.ctx.ren&&(!d.ctx.wait||d.pending==0)){mv=book(d.rows,d.cur,d.hold,d.next,d.book);if(mv)name=mv.name}
