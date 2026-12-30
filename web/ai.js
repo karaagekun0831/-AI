@@ -103,6 +103,10 @@ BOOKS.dpc=['-------s--/-------ssi/SlljjUUUsi/SSljzzUooi/-Slj-zzooi', '-------j--
 BOOKS.dpc.push('-----l----/---lll----/sUUUzjiiii/ssUzzjjjoo/-s-zIIIIoo','----------/--ssz---oo/-sszz--joo/lllzUUUjjj/lIIIIUiiii','----------/--lll---oo/-zlss--joo/zzssUUUjjj/zIIIIUiiii','----------/--jjj---ss/-zooj--ssl/zzooUUUlll/zIIIIUiiii','----------/--ssz--jj-/-sszz--joo/lllzUUUjoo/lIIIIUiiii','-------s--/-------ssI/jiiiiUUUsI/jjjlzzUooI/-lll-zzooI','--z-------/izz-------/izUUUoolll/iooUjoolss/ioo-jjjss-','-z--------/zz-------i/zUUUllooji/OOUsslooji/OOss-l-jji','---jjj--oo/l--zzjs-oo/lUUUzzssOO/llUiiiisOO','---szz--oo/l--sszz-oo/lUUUsjjjOO/llUiiiijOO','-----s----/l----ss---/lzzUUUsjjj/llzzUooOOj/iiii-ooOO-','------z---/-----zz--i/oojjjzUUUi/oossjSSUli/-ss-SSllli','---oo-----/i--oo-----/iUUUsszzll/ijUssSSzzl/ijjjSS---l');
 BOOKS.mid=['------s---/cc----ssoo/ccjj---soo/ccjzz-cccc/ccj-zzcccc'];
 BOOKS.td=[HONEY1,...MEI1];
+// 地形の一部(横4列×上から4段)を番号にする。屋根のある形だけを覚える
+function patternKey(b,x){let top=0;while(top<24&&!(b[top]>>x&15))top++;if(top>=24)return 0;let bits=0,roof=false,prev=0;
+ for(let r=0;r<4;r++){const row=top+r<24?b[top+r]>>x&15:15;if(r&&(prev&~row))roof=true;prev=row;bits|=row<<(4*r)}
+ return roof?x*65536+bits:0}
 const VARIANTS=[];
 for(const name in BOOKS)for(const d of BOOKS[name])for(const m of [false,true]){const v=parse(d,m);if(v)VARIANTS.push({name,...v})}
 const full=(b,[x,y])=>b[y]>>x&1;
