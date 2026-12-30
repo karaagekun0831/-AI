@@ -22,6 +22,7 @@ button,select{font-size:1rem;padding:6px 16px}
 <p><button id="bench">強さを測る</button> <label><input type="checkbox" id="online" checked>対戦中も学習</label> <label><input type="checkbox" id="renrise" checked>REN中もお邪魔がせり上がる</label></p>
 <p><label>RENを組む最低数 <select id="minren"><option>5</option><option>6</option><option selected>7</option><option>8</option><option>10</option></select></label></p>
 <p><label>曲を追加 <input type="file" id="songs" accept="audio/*" multiple></label> <button id="skip">次の曲</button> <label>音量 <input type="range" id="vol" min="0" max="100" value="40"></label> <span id="song"></span></p>
+<p id="found"></p>
 <p id="stats"></p>
 <p id="log" aria-live="polite"></p>
 <p id="msg">キーは「操作の設定」で変えられます</p>
@@ -48,7 +49,17 @@ function drop(g){while(move(g,0,1));const m=g.m;
  const front=[[[0,0],[2,0]],[[2,0],[2,2]],[[0,2],[2,2]],[[0,0],[0,2]]][m.r].every(([i,j])=>corner(m.x+i,m.y+j));
  const mini=t3&&!front&&m.kick!=4;
  lock(g,cellsOf(g),m.p,t3&&!mini,mini)}
+let patterns={};try{patterns=JSON.parse(localStorage.getItem('patterns'))||{}}catch(e){}
+const topPatterns=()=>Object.keys(patterns).sort((a,b)=>patterns[b]-patterns[a]).slice(0,48).map(Number);
+function discover(g,cells){const old=g.hist&&g.hist[0];if(!old)return;
+ const cx=Math.min(...cells.map(c=>c[0]));
+ for(let x=Math.max(0,cx-1);x<=Math.min(6,cx);x++){const k=patternKey(old,x);if(k)patterns[k]=(patterns[k]||0)+1}
+ const keys=Object.keys(patterns);if(keys.length>400)keys.sort((a,b)=>patterns[a]-patterns[b]).slice(0,100).forEach(k=>delete patterns[k]);
+ try{localStorage.setItem('patterns',JSON.stringify(patterns))}catch(e){}
+ found.textContent=`覚えた地形: ${Object.keys(patterns).length}個`}
 function lock(g,cells,p,ts,mini){
+ if(ts&&cells.length){const full=g.b.filter((r,y)=>r.every((c,x)=>c||cells.some(v=>v[0]==x&&v[1]==y))).length;if(full>=2)discover(g,cells)}
+ g.hist=g.hist||[];g.hist.push(g.b.map(r=>r.reduce((v,c,x)=>c?v|1<<x:v,0)));if(g.hist.length>4)g.hist.shift();
  for(const [x,y] of cells)g.b[y][x]=p;
  const rest=g.b.filter(r=>r.some(c=>!c)),n=24-rest.length;
  const perfect=rest.every(r=>r.every(c=>!c));
@@ -118,7 +129,7 @@ async function aiTurn(id,idx){
   if(g.plan)ctx.ren=g.plan;
   if(g.opening&&(height(g)>4||g.pending>0||(g.dpc&&height(g)==0)))g.opening=false;
   const k=(g.drawn+5)%7,seen=[g.last,...q].slice(6-k),bag=[...'IJLOSTZ'].filter(p=>!seen.includes(p)).join('');
-  const res=await ask({who:idx,garbage:g.b.filter(r=>r.includes('G')).length,pending:g.pending+you.queue.reduce((a,x)=>a+x.n,0),opp:{rows:rows(you),cur:you.m.p,hold:you.hold,next:you.q.slice(0,5),b2b:you.b2b,ren:you.ren},bag,rows:rows(g),cur:g.m.p,hold:g.hold,next:q,b2b:g.b2b,ren:g.ren,weights,ctx,level:level.value,opening:g.opening,td:g.type=='auto',cleared:!!g.cleared&&g.drawn<=35,
+  const res=await ask({patterns:topPatterns(),who:idx,garbage:g.b.filter(r=>r.includes('G')).length,pending:g.pending+you.queue.reduce((a,x)=>a+x.n,0),opp:{rows:rows(you),cur:you.m.p,hold:you.hold,next:you.q.slice(0,5),b2b:you.b2b,ren:you.ren},bag,rows:rows(g),cur:g.m.p,hold:g.hold,next:q,b2b:g.b2b,ren:g.ren,weights,ctx,level:level.value,opening:g.opening,td:g.type=='auto',early:g.drawn<=30,cleared:!!g.cleared&&g.drawn<=35,
    book:g.type=='none'?'none':['pc','ren'].includes(g.type)?'none':g.type});
   if(!running||id!=game)return;
   if(res.error){running=false;msg.textContent='AIを読み込めません: '+res.error;return}
@@ -225,9 +236,9 @@ train.onclick=()=>{train.blur();if(train.dataset.on){stopTraining();return}
 bench.onclick=async()=>{bench.blur();bench.disabled=true;stats.textContent='測定中…';const w=new Worker('worker.js');
  let seed=1;const rnd=()=>(seed=seed*48271%2147483647)/2147483647,q=[];
  while(q.length<420){const bag=[...'IJLOSTZ'];while(bag.length)q.push(bag.splice(rnd()*bag.length|0,1)[0])}
- try{const r=await call(w,{type:'bench',weights,q});stats.textContent=`測定: ${r.n}/200手生存　火力 ${r.atk}　1ミノあたり ${(r.atk/r.n).toFixed(3)}`}
+ try{const r=await call(w,{type:'bench',weights,q,patterns:topPatterns()});stats.textContent=`測定: ${r.n}/200手生存　火力 ${r.atk}　1ミノあたり ${(r.atk/r.n).toFixed(3)}`}
  catch(e){stats.textContent='測定できません'}w.terminate();bench.disabled=false};
-const doReset=()=>{stopTraining();weights=[...DEFAULT];try{localStorage.removeItem('weights')}catch(e){}log.textContent='最初の強さに戻しました'};
+const doReset=()=>{stopTraining();weights=[...DEFAULT];try{localStorage.removeItem('weights');localStorage.removeItem('patterns');patterns={};found.textContent=''}catch(e){}log.textContent='最初の強さに戻しました'};
 const PAD={c:'hold',z:'ccw',arrowup:'cw',arrowleft:'left',arrowdown:'soft',arrowright:'right',' ':'hard'};
 function longPress(btn,need,fn){let t=null;const label=()=>btn.textContent;let old;
  const cancel=()=>{if(t){clearTimeout(t);t=null;btn.textContent=old}};
