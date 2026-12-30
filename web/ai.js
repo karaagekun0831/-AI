@@ -107,6 +107,7 @@ BOOKS.td=[HONEY1,...MEI1];
 function patternKey(b,x){let top=0;while(top<24&&!(b[top]>>x&15))top++;if(top>=24)return 0;let bits=0,roof=false,prev=0;
  for(let r=0;r<4;r++){const row=top+r<24?b[top+r]>>x&15:15;if(r&&(prev&~row))roof=true;prev=row;bits|=row<<(4*r)}
  return roof?x*65536+bits:0}
+BOOKS.dpc.push('--Z-------/IZZ-------/IZ---LLJJZ/IOO-SSLJZZ/IOOSS-LJZ-','----Z-----/I--ZZ-----/IOOZ---JJJ/IOOSS-LOOJ/I-SSLLLOO-','-----OO---/-----OO--I/JJSSZZUUUI/JSSZZZZULI/J---ZZLLLI','---S------/I--SS-----/IUUUSLLLOO/IJUZZLZZOO/IJJJZZ-ZZ-','-------S--/-------SSI/SLLJJ---SI/SSLJZZ-OOI/-SLJ-ZZOOI','-----S----/-----SS--I/SLL---SOOI/SSLJ-ZZOOI/-SLJJJZZ-I','---OO-----/I--OO-----/IUUUSSZZLL/IJUSSSSZZL/IJJJSS---L','------Z---/-----ZZ--I/OOJJJZUUUI/OOSSJSSULI/-SS-SSLLLI','--Z-------/IZZ-------/IZ---LLJJJ/IOO-SSLOOJ/IOOSS-LOO-','-------S--/-------SSI/LLLJJ---SI/LOOJZZ-OOI/-OOJ-ZZOOI','----Z-----/I--ZZ-----/IOOZ---JJJ/IOOSS-LOOJ/I-SSLLLOO-','-----S----/-----SS--I/LLL---SOOI/LOOJ-ZZOOI/-OOJJJZZ-I');
 const VARIANTS=[];
 for(const name in BOOKS)for(const d of BOOKS[name])for(const m of [false,true]){const v=parse(d,m);if(v)VARIANTS.push({name,...v})}
 const full=(b,[x,y])=>b[y]>>x&1;
