@@ -9,47 +9,37 @@ function setIO(io,d,depth,width){
  io.fill(0);io.set(d.rows);io[98]=d.style||0;
  const pat=(d.patterns||PAT).slice(0,48);io[99]=pat.length;pat.forEach((k,i)=>io[100+i]=k);io[24]=id(d.cur);io[25]=id(d.hold);io[26]=d.next.length;d.next.forEach((p,i)=>io[27+i]=id(p));
  io.set([d.b2b?1:0,d.ren,depth,width,d.ctx.push,d.ctx.wait?1:0,d.ctx.ren=='fire'?2:d.ctx.ren?1:0],32);
- d.weights.forEach((w,i)=>io[i<10?39+i:51+i]=Math.round(w*1000));
+ d.weights.forEach((w,i)=>io[i<10?39+i:i<13?51+i:i<24?135+i:136+i]=Math.round(w*1000));
  io[60]=[...(d.bag||'')].reduce((m,p)=>m|1<<PIECES.indexOf(p),0)}
 // 1手打つ(学習と測定用)。置けなければfalse
 function step(wasm,p,depth,width){
- const cur=p.q[p.i++],io=new Int32Array(wasm.memory.buffer,wasm.io_ptr(),64);
+ const cur=p.q[p.i++],io=new Int32Array(wasm.memory.buffer,wasm.io_ptr(),192);
  setIO(io,{rows:p.b,cur,hold:p.hold,next:p.q.slice(p.i,p.i+depth-1),b2b:p.b2b,ren:p.ren,weights:p.w,ctx:{push:0}},depth,width);wasm.search();
- if(!io[50])return false;
+ if(!io[50]){ // Rustが手を返さないときは、置ける一番低い場所に置いて続ける
+  const low=m=>Math.max(...m.cells.map(c=>c[1])),m=places(p.b,cur,true).filter(m=>m.cells.some(c=>c[1]>=4)).sort((a,b)=>low(b)-low(a))[0];
+  if(!m)return false;p.miss=(p.miss||0)+1;io[50]=1;io[51]=0;io[52]=0;m.cells.forEach(([x,y],k)=>{io[53+k*2]=x;io[54+k*2]=y})}
  if(io[51]){if(!p.hold)p.i++;p.hold=cur}
  let n,a;[p.b,n]=aLock(p.b,[0,1,2,3].map(k=>[io[53+k*2],io[54+k*2]]));[a,p.b2b,p.ren]=attack(n,!!io[52],p.b2b,p.ren,p.b);
- p.atk+=a;p.n++;p.out=n?0:-1;p.send=a;return true}
+ p.x=Math.min(...[0,1,2,3].map(k=>io[53+k*2]));p.atk+=a;p.n++;p.out=n?0:-1;p.send=a;return true}
 const newPlayer=(w,q)=>({w,q,b:Array(24).fill(0),hold:null,i:0,b2b:false,ren:-1,atk:0,n:0,pend:0});
-// 対戦形式の学習: お邪魔を送り合い、勝ちと火力で点数をつける
+// 対戦形式の学習。大きな火力につながった地形も持ち帰る
 function playVs(wasm,w,opp,q){
- const ps=[newPlayer(w,q),newPlayer(opp,q)];
- for(let t=0;t<120;t++)for(let k=0;k<2;k++){const p=ps[k],o=ps[1-k];
-  if(!step(wasm,p,2,4))return (k?40:-40)+ps[0].atk-ps[1].atk*0.5;
+ const ps=[newPlayer(w,q),newPlayer(opp,q)],hist=[],found={};
+ const end=win=>({score:(win>0?40:win<0?-40:0)+ps[0].atk-ps[1].atk*0.5,win:win||Math.sign(ps[0].atk-ps[1].atk),found});
+ for(let t=0;t<70;t++)for(let k=0;k<2;k++){const p=ps[k],o=ps[1-k];
+  if(k==0){hist.push(p.b.slice());if(hist.length>4)hist.shift()}
+  if(!step(wasm,p,2,4))return end(k?1:-1);
+  if(k==0&&p.send>=4)for(let x=Math.max(0,p.x-1);x<=Math.min(6,p.x);x++){const key=patternKey(hist[0],x);if(key)found[key]=Math.max(found[key]||0,p.send)}
   const cut=Math.min(p.send,p.pend);p.pend-=cut;o.pend+=p.send-cut;
   if(p.out&&p.pend){const g=1023^(1<<(Math.random()*10|0)),m=Math.min(p.pend,8);p.b=p.b.slice(m).concat(Array(m).fill(g));p.pend-=m}}
- return ps[0].atk-ps[1].atk*0.5}
-const hints={};
-function fromIO(io,d){ // Rustの答えを、操作手順つきの手にする
- if(!io[50])return null;
- const hold=!!io[51],cells=[0,1,2,3].map(k=>[io[53+k*2],io[54+k*2]]);
- const m=places(d.rows,hold?(d.hold||d.next[0]):d.cur,true).find(m=>sig(m.cells)==sig(cells));
- return m?{cells,hold,tspin:!!io[52],key:m.key,prev:m.prev}:null}
-function rustPC(wasm,d){const io=new Int32Array(wasm.memory.buffer,wasm.io_ptr(),160);
- setIO(io,{...d,ctx:{push:0},weights:[]},1,1);wasm.pc();return fromIO(io,d)}
-// 相手が2手以内に送れそうな火力
-function oppAttack(o){let best=0;
- for(const p of [o.cur,o.hold||o.next[0]]){if(!p)continue;for(const m of places(o.rows,p,true)){
-  const [nb,n]=aLock(o.rows,m.cells),[a,bb,rn]=attack(n,m.tspin,o.b2b,o.ren,nb);let v=a;
-  for(const m2 of places(nb,o.next[p==o.cur?0:1]||o.cur,false)){const [b2,n2]=aLock(nb,m2.cells);v=Math.max(v,a+attack(n2,false,bb,rn,b2)[0])}
-  best=Math.max(best,v)}}
- return best}
+ return end(0)}
 onmessage=async e=>{
  try{
   if(e.data.patterns)PAT=e.data.patterns;
-  if(e.data.type=='train'){const w=await ready;postMessage({id:e.data.id,score:playVs(w,e.data.weights,e.data.opp,e.data.q)});return}
+  if(e.data.type=='train'){const w=await ready;postMessage({id:e.data.id,...playVs(w,e.data.weights,e.data.opp,e.data.q)});return}
   if(e.data.type=='bench'){const w=await ready,p=newPlayer(e.data.weights,e.data.q);let alive=true;
    while(alive&&p.n<100){alive=step(w,p,4,8);if(p.n%5==0)postMessage({progress:p.n});if(alive&&p.n%14==0){const g=1023^(1<<(p.n/14%10));p.b=p.b.slice(2).concat([g,g])}}
-   postMessage({id:e.data.id,atk:p.atk,n:p.n});return}
+   postMessage({id:e.data.id,atk:p.atk,n:p.n,miss:p.miss||0});return}
   const d=e.data,wasm=await ready,lv=+d.level;
   let [depth,width,miss]=LEVEL[lv];
   if(Math.random()<miss&&!d.ctx.ren){depth=1;width=1}
@@ -85,7 +75,7 @@ onmessage=async e=>{
   if(!mv&&lv>=50&&!d.ctx.ren&&!d.pending&&d.shapes&&d.shapes.length){mv=shapeBuild(d.rows,d.cur,d.hold,d.next,d.shapes);if(mv)name='mine'}
   d.ctx.room=d.pending==0&&height(d.rows)<=14&&(!d.opp||oppAttack(d.opp)<4);
   if(!mv){
-   const io=new Int32Array(wasm.memory.buffer,wasm.io_ptr(),160);
+   const io=new Int32Array(wasm.memory.buffer,wasm.io_ptr(),192);
    setIO(io,lv>=75?d:{...d,bag:''},depth,width);
    const h=hints[d.who];io[72]=h?1:0;if(h)h.forEach((v,i)=>io[64+i]=v);
    io[82]=d.ctx.room?1:0;
