@@ -71,7 +71,7 @@ onmessage=async e=>{
   // 相手が高い、または穴が多くて掘りにくいときは一気に撃つ
   if(lv>=75&&d.opp){let above=0,bad=0;for(const r of d.opp.rows){let v=above&~r&1023;while(v){v&=v-1;bad++}above|=r}
    if(height(d.opp.rows)>=12||bad>=4){d.ctx.wait=false;d.ctx.push=8;note='相手が苦しいので一気に撃ちます'}}
-  d.ctx.room=d.pending==0&&height(d.rows)<=10&&(!d.opp||oppAttack(d.opp)<4);
+  d.ctx.room=d.pending==0&&height(d.rows)<=14&&(!d.opp||oppAttack(d.opp)<4);
   if(!mv){
    const io=new Int32Array(wasm.memory.buffer,wasm.io_ptr(),96);
    setIO(io,lv>=75?d:{...d,bag:''},depth,width);
