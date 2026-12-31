@@ -1,8 +1,8 @@
 // AIを別スレッドで動かすので、画面が固まらない
-importScripts('ai.js?v=36');
+importScripts('ai.js?v=37');
 const PIECES='IJLOSTZ';
 const LEVEL={25:[1,4,0.25],50:[2,6,0.08],75:[6,8,0],100:[6,18,0]};
-const ready=fetch('ai.wasm?v=36').then(r=>r.arrayBuffer()).then(b=>WebAssembly.instantiate(b)).then(r=>r.instance.exports);
+const ready=fetch('ai.wasm?v=37').then(r=>r.arrayBuffer()).then(b=>WebAssembly.instantiate(b)).then(r=>r.instance.exports);
 let PAT=[]; // 対戦から見つけた地形
 function setIO(io,d,depth,width){
  const id=p=>p?PIECES.indexOf(p):-1;
@@ -10,6 +10,7 @@ function setIO(io,d,depth,width){
  const pat=(d.patterns||PAT).slice(0,48);io[99]=pat.length;pat.forEach((k,i)=>io[100+i]=k);io[24]=id(d.cur);io[25]=id(d.hold);io[26]=d.next.length;d.next.forEach((p,i)=>io[27+i]=id(p));
  io.set([d.b2b?1:0,d.ren,depth,width,d.ctx.push,d.ctx.wait?1:0,d.ctx.ren=='fire'?2:d.ctx.ren?1:0],32);
  d.weights.forEach((w,i)=>io[i<10?39+i:i<13?51+i:i<24?135+i:136+i]=Math.round(w*1000));
+ io[84]=d.ctx.kill?1:0;io[83]=d.garbage||0;
  io[60]=[...(d.bag||'')].reduce((m,p)=>m|1<<PIECES.indexOf(p),0)}
 // 1手打つ(学習と測定用)。置けなければfalse
 function step(wasm,p,depth,width){
@@ -72,9 +73,9 @@ onmessage=async e=>{
   }
   // 1) DPCの形 → 2) パフェ → 3) テンプレ
   // 開幕TD: 2ライン以上のT-Spinが撃てるなら、必ず撃つ
-  if(d.td&&d.early&&(d.cur=='T'||(d.hold||d.next[0])=='T')){
+  if(!d.ctx.ren&&(d.td&&d.early||lv>=75&&!d.ctx.wait)&&(d.cur=='T'||(d.hold||d.next[0])=='T')){
    const t=places(d.rows,'T',true).filter(m=>m.tspin).map(m=>({m,n:aLock(d.rows,m.cells)[1]})).filter(v=>v.n>=2).sort((a,b)=>b.n-a.n)[0];
-   if(t){mv={cells:t.m.cells,hold:d.cur!='T',tspin:true,key:t.m.key,prev:t.m.prev};note='開幕TDを発火します'}}
+   if(t){mv={cells:t.m.cells,hold:d.cur!='T',tspin:true,key:t.m.key,prev:t.m.prev};note=d.td&&d.early?'開幕TDを発火します':'T-Spinを発火します'}}
   // 開幕TDは組むのを優先し、あと4ミノ以内で確実に取れる簡単なパフェだけ調べる
   const after=d.td&&d.early&&d.cleared;
   const easy=d.style==3||!d.td||after||d.rows.reduce((n,r)=>{while(r){r&=r-1;n++}return n},0)>=24;
@@ -86,7 +87,7 @@ onmessage=async e=>{
   if(!mv&&!d.dpcMode&&lv>=50&&!d.ctx.ren&&(!d.ctx.wait||d.pending==0)){mv=book(d.rows,d.cur,d.hold,d.next,d.book);if(mv)name=mv.name}
   // 相手が高い、または穴が多くて掘りにくいときは一気に撃つ
   if(lv>=75&&d.opp){let above=0,bad=0;for(const r of d.opp.rows){let v=above&~r&1023;while(v){v&=v-1;bad++}above|=r}
-   if(height(d.opp.rows)>=12||bad>=4){d.ctx.wait=false;d.ctx.push=8;note='相手が苦しいので一気に撃ちます'}}
+   if(height(d.opp.rows)>=12||bad>=4){d.ctx.wait=false;d.ctx.push=8;d.ctx.kill=true;note='相手が苦しいので一気に撃ちます'}}
   // 自分で描いたテンプレ (お邪魔が来ていないときに組む)
   if(!mv&&lv>=50&&!d.ctx.ren&&!d.pending&&d.shapes&&d.shapes.length){mv=shapeBuild(d.rows,d.cur,d.hold,d.next,d.shapes);if(mv)name='mine'}
   d.ctx.room=d.pending==0&&height(d.rows)<=14&&(!d.opp||oppAttack(d.opp)<4);
@@ -100,7 +101,8 @@ onmessage=async e=>{
    hints[d.who]=io[50]&&io[81]?[...io.slice(73,81)]:null;
    if(io[50]){
     const hold=!!io[51],cells=[0,1,2,3].map(k=>[io[53+k*2],io[54+k*2]]);
-    const piece=hold?(d.hold||d.next[0]):d.cur,m=places(d.rows,piece,true).find(m=>sig(m.cells)==sig(cells));
+    const piece=hold?(d.hold||d.next[0]):d.cur,same=places(d.rows,piece,true).filter(m=>sig(m.cells)==sig(cells));
+    const m=same.find(m=>m.tspin==!!io[52])||same[0]; // 回し入れが必要な手は、回転で終わる手順を選ぶ
     if(m)mv={cells,hold,tspin:!!io[52],key:m.key,prev:m.prev};
    }
   }
@@ -109,6 +111,6 @@ onmessage=async e=>{
    if(m)mv={cells:m.cells,hold:false,tspin:m.tspin,key:m.key,prev:m.prev}}
   let path=[];
   if(mv)for(let k=mv.key;mv.prev.has(k);k=mv.prev.get(k)[0])path.unshift(mv.prev.get(k)[1]);
-  postMessage({id:d.id,name,note,mv:mv&&{cells:mv.cells,hold:mv.hold,path}});
+  postMessage({id:d.id,name,note,mv:mv&&{cells:mv.cells,hold:mv.hold,spin:!!mv.tspin,path}});
  }catch(err){postMessage({id:e.data.id,error:String(err)})}
 };
