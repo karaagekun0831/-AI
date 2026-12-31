@@ -179,31 +179,42 @@ function renEval(b){let holes=0,left=0,res=0;
  const hs=[0,1,2,3,4,5].map(x=>{const y=b.findIndex(r=>r>>x&1);return y<0?0:24-y});let bump=0;for(let i=1;i<6;i++)bump+=Math.abs(hs[i]-hs[i-1]);
  return readyRows(b)*5+left*1.5-holes*14-bump*1.5-Math.abs(res-3)*6}
 // 4段パフェ探索。見えないミノは7種1巡の残りから何通りも想定し、成功しやすい手を選ぶ
-const PCM={}; // ミノごとの向き(下の段がy=0)
-function pcShapes(p){if(PCM[p])return PCM[p];const seen=new Set(),out=[];for(const s of SHAPES[p]){
- const mx=Math.min(...s.map(c=>c[0])),my=Math.max(...s.map(c=>c[1])),cs=s.map(([x,y])=>[x-mx,my-y]),k=cs.map(String).sort().join(';');if(seen.has(k))continue;seen.add(k);
- const w=Math.max(...cs.map(c=>c[0]))+1,h=Math.max(...cs.map(c=>c[1]))+1,rows=Array(h).fill(0);for(const [x,y] of cs)rows[y]|=1<<x;out.push({rows,w,h,cs})}return PCM[p]=out}
-function pcReach(f,H,p){const out=[],seen=new Set();
- pcShapes(p).forEach((m,k)=>{const fits=(x,y)=>x>=0&&x+m.w<=10&&y>=0&&m.rows.every((r,i)=>!(f[y+i]&(r<<x)));
-  const land=(x,y)=>{while(fits(x,y-1))y--;const key=k*1000+x*10+y;if(y+m.h>H||seen.has(key))return;seen.add(key);
-   out.push({mv:{x,y,m,cells:m.cs.map(([i,j])=>[x+i,23-(y+j)])}});for(const d of [-1,1])if(fits(x+d,y))land(x+d,y)}; /* 落としたあとの横滑り */
-  for(let x=0;x+m.w<=10;x++)if(fits(x,H))land(x,H)});
- const edge=v=>Math.min(v.x,10-v.x-v.m.w);return out.sort((a,b)=>a.mv.y-b.mv.y||edge(a.mv)-edge(b.mv))}
+// 回転入れ(SRS)まで調べる高速版。下の段がy=0の4段だけを扱う
+const PCM={};
+function pcShapes(p){if(PCM[p])return PCM[p];
+ return PCM[p]=SHAPES[p].map(s=>{const at=[];for(let x=-3;x<10;x++){if(s.some(([cx])=>x+cx<0||x+cx>9)){at[x+3]=null;continue}
+   const m={};for(const [cx,cy] of s)m[-cy]=(m[-cy]||0)|1<<(x+cx);at[x+3]=Object.entries(m).map(([dy,bits])=>[+dy,bits])}return {s,at}})}
+const PCSEEN=new Int32Array(4*13*12),PCQ=new Int16Array(4*13*12);let PCSTAMP=0;
+function pcReach(f,H,p){const sh=pcShapes(p),out=[],found=new Set(),kicks=p=='I'?IKICK:KICK;
+ const free=(r,x,y)=>{if(x<-3||x>9)return false;const rows=sh[r].at[x+3];if(!rows)return false;
+  for(let k=0;k<rows.length;k++){const yy=y+rows[k][0];if(yy<0||yy<4&&f[yy]&rows[k][1])return false}return true};
+ let head=0,tail=0;PCSTAMP++;
+ const push=(r,x,y)=>{if(y<0||y>11)return;const id=(r*13+x+3)*12+y;if(PCSEEN[id]!=PCSTAMP){PCSEEN[id]=PCSTAMP;PCQ[tail++]=id}};
+ if(free(0,3,H+3))push(0,3,H+3);
+ while(head<tail){const id=PCQ[head++],y=id%12,t=id/12|0,x=t%13-3,r=t/13|0;
+  if(free(r,x-1,y))push(r,x-1,y);if(free(r,x+1,y))push(r,x+1,y);
+  if(free(r,x,y-1))push(r,x,y-1);
+  else{let fit=true,a=0,b=0,c=0,d=0,low=9;const rows=sh[r].at[x+3];
+   for(const [dy,bits] of rows){const yy=y+dy;if(yy>=H){fit=false;break}if(yy<low)low=yy;if(yy==0)a=bits;else if(yy==1)b=bits;else if(yy==2)c=bits;else d=bits}
+   if(fit){const key=(a+b*1024)+(c+d*1024)*1048576;if(!found.has(key)){found.add(key);out.push({mv:{key,low,ex:x,x:0,m:{rows:[a,b,c,d].slice(0,H)},y:0,cells:sh[r].s.map(([cx,cy])=>[x+cx,23-(y-cy)])}})}}}
+  if(p!='O')for(const dir of [1,-1]){const nr=(r+dir+4)%4,table=kicks[dir>0?r:nr];
+   for(const k of table){const kx=dir>0?k[0]:-k[0],ky=dir>0?k[1]:-k[1];if(free(nr,x+kx,y+ky)){push(nr,x+kx,y+ky);break}}}}
+ return out.sort((a,b)=>a.mv.low-b.mv.low||Math.min(a.mv.ex,7-a.mv.ex)-Math.min(b.mv.ex,7-b.mv.ex))}
 function pcPlace(f,H,mv){const g=f.slice(0,H);mv.m.rows.forEach((r,i)=>g[mv.y+i]|=r<<mv.x);const rest=g.filter(r=>r!=1023),n=rest.length;while(rest.length<4)rest.push(0);return [rest,n]}
-function pcOk(f,H){ // 空きマスのかたまりがすべて4の倍数か
- const seen=f.slice(0,H);for(let y=0;y<H;y++)for(let x=0;x<10;x++){if(seen[y]>>x&1)continue;let n=0;const st=[x+y*10];seen[y]|=1<<x;
-  while(st.length){const c=st.pop(),i=c%10,j=c/10|0;n++;
-   if(i>0&&!(seen[j]>>(i-1)&1)){seen[j]|=1<<(i-1);st.push(c-1)}if(i<9&&!(seen[j]>>(i+1)&1)){seen[j]|=1<<(i+1);st.push(c+1)}
-   if(j>0&&!(seen[j-1]>>i&1)){seen[j-1]|=1<<i;st.push(c-10)}if(j<H-1&&!(seen[j+1]>>i&1)){seen[j+1]|=1<<i;st.push(c+10)}}
-  if(n%4)return false}
+function pcOk(f,H){ // 空きマスのかたまりがすべて4の倍数か (ビットを広げて数える)
+ const e=[0,0,0,0];for(let y=0;y<H;y++)e[y]=1023&~f[y];
+ for(let y=0;y<H;y++)while(e[y]){const g=[0,0,0,0];g[y]=e[y]&-e[y];
+  for(let grew=true;grew;){grew=false;for(let k=y;k<H;k++){const v=(g[k]|g[k]<<1|g[k]>>1|(k?g[k-1]:0)|(k<3?g[k+1]:0))&e[k];if(v!=g[k]){g[k]=v;grew=true}}}
+  let n=0;for(let k=y;k<H;k++){let v=g[k];e[k]&=~v;while(v){v&=v-1;n++}}if(n&3)return false}
  return true}
 const PCC=new Map(); // 同じ形の置き方は覚えて使い回す
-function pcNext(f,H,p){const k=f.join()+H+p;let r=PCC.get(k);
+const pcKey=f=>(f[0]+f[1]*1024)+(f[2]+f[3]*1024)*1048576,PID={I:0,J:1,L:2,O:3,S:4,T:5,Z:6};
+function pcNext(f,H,p){const k=pcKey(f)*64+H*8+PID[p];let r=PCC.get(k);
  if(!r){r=[];for(const m of pcReach(f,H,p)){const [g,n]=pcPlace(f,H,m.mv);if(!n||pcOk(g,n))r.push([g,n])}if(PCC.size>200000)PCC.clear();PCC.set(k,r)}return r}
 function pcDFS(f,H,q,i,hold,memo,budget){
  if(H==0)return true;if(--budget.n<0)return false;
  const cur=q[i];if(!cur&&!hold)return false;
- const key=f.join()+i+hold;if(memo.has(key))return false;
+ const key=pcKey(f)*256+i*8+(hold?PID[hold]:7);if(memo.has(key))return false;
  const ch=[];if(cur)ch.push([cur,hold,i+1]);
  if(hold){if(hold!=cur&&cur)ch.push([hold,cur,i+1])}else if(q[i+1])ch.push([q[i+1],cur,i+2]);
  for(const [p,h,j] of ch)for(const [g,n] of pcNext(f,H,p)){if(pcDFS(g,n,q,j,h,memo,budget))return true}
@@ -216,15 +227,15 @@ function pcSolve(rows,cur,hold,next,guess,unseen,minWin){
  for(;H<=4;H++){const need=(H*10-filled)/4;if(!Number.isInteger(need)||need<1)continue;
   if(!guess&&need>known.length+(hold?1:0))continue;
   // 見えない先のミノを想定する
-  const samples=[];for(let s=0;s<(guess&&need>=known.length?18:1);s++){const q=[...known];
+  const samples=[];for(let s=0;s<(guess&&need>=known.length?14:1);s++){const q=[...known];
    if(guess){const bag=[...(unseen||'IJLOSTZ')];
     while(q.length<need+2){if(!bag.length)bag.push(...'IJLOSTZ');q.push(bag.splice(Math.random()*bag.length|0,1)[0])}}samples.push(q)}
   const cand=[];const add=(p,h,j,used)=>{for(const {mv} of pcReach(f,H,p)){const [g,n]=pcPlace(f,H,mv);if(!pcOk(g,n))continue;cand.push({mv,g,n,h,j,used,win:0})}};
   add(cur,hold,1,false);if(hold){if(hold!=cur)add(hold,cur,1,true)}else if(next[0])add(next[0],cur,2,true);
-  let list=cand;const run=(from,to,limit)=>{for(const c of list)for(let s=from;s<to&&s<samples.length;s++)if(pcDFS(c.g,c.n,samples[s],c.j,c.h,new Set(),{n:limit}))c.win++};
-  const sorted=()=>list.sort((a,b)=>b.win-a.win||a.mv.y-b.mv.y||a.mv.x-b.mv.x);
-  run(0,3,1500);list=sorted().slice(0,8);run(3,8,4000);list=sorted().slice(0,3);const early=list[0]&&list[0].win>=Math.min(8,samples.length);if(!early)run(8,18,10000);
-  const best=sorted()[0],r=best?best.win/Math.min(early?8:18,samples.length):0;
+  let list=cand;const until=Date.now()+500;const run=(from,to,limit)=>{for(const c of list)for(let s=from;s<to&&s<samples.length&&(s==0||Date.now()<until);s++)if(pcDFS(c.g,c.n,samples[s],c.j,c.h,new Set(),{n:limit}))c.win++};
+  const sorted=()=>list.sort((a,b)=>b.win-a.win||a.mv.low-b.mv.low||a.mv.ex-b.mv.ex);
+  run(0,3,600);list=sorted().slice(0,8);run(3,8,1500);list=sorted().slice(0,3);const early=list[0]&&list[0].win>=Math.min(8,samples.length);if(!early)run(8,14,3000);
+  const best=sorted()[0],r=best?best.win/Math.min(early?8:14,samples.length):0;
   if(best&&best.win&&(samples.length==1||best.win>=(minWin||1))&&r>rate){rate=r;pick={hold:best.used,cells:best.mv.cells};if(r>=0.9)break}}
  return pick}
 
