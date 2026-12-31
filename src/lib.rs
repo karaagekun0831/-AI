@@ -161,8 +161,8 @@ fn tslot(b: &Board) -> (f32, Board) {
             if l || r {
                 let (x, y) = (x as i32, y as i32);
                 let (nb, n) = lock(b, &[(x, y+1), (x+1, y+1), (x+2, y+1), (x+1, y+2)]);
-                after = nb;
-                v = if n == 2 { 11.0 } else { fill * fill * 7.0 };
+                if n == 2 || fill >= 0.75 { after = nb; }
+                v = if n == 2 { 11.0 } else { fill * fill * 4.0 };
             }
             if v > best.0 { best = (v, after); }
         }
@@ -480,7 +480,7 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
             }
             // 穴を増やす置き方は、ほかの何より重く減点する
             let (tv, after_t) = tslot(&nb);
-            rew -= (holes(&after_t).0 - base_holes).max(0.0) * 9.0 * w[16];
+            rew -= (holes(&after_t).0 - base_holes).max(0.0) * 9.0 * w[16].max(1.0);
             // きれいなドネイト: 撃ったあともテトリスの準備が残るT-Spinの形
             if c.ren == 0 && tv >= 11.0 && well(&after_t) >= 4.0 { rew += 2.0; }
             if c.style == 2 && !c.dig {
