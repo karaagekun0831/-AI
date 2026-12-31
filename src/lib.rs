@@ -377,7 +377,7 @@ fn move_features(before: &Board, nb: &Board, m: &Place, p: usize, lines: i32, at
     let pc = lines > 0 && nb.iter().all(|&r| r == 0);
     // 真上からまっすぐ落とせない置き方はソフトドロップが必要
     let soft = m.cells.iter().any(|&(x, y)| (0..y).any(|yy| before[yy as usize] >> x & 1 == 1));
-    let skim = lines == 1 && !m.tspin;
+    let skim = lines == 1 && !m.tspin && !m.mini;
     let efficiency = if lines > 0 { (atk - lines) as f32 } else { 0.0 };
     let waste_i = p == 0 && lines < 4 && well_info(before).1 >= 4;
     [pc as i32 as f32, soft as i32 as f32, skim as i32 as f32, efficiency, ren.max(0) as f32, waste_i as i32 as f32]
@@ -452,7 +452,7 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
                 rew += w[6] * af * 0.8 + if l == 4 { 7.0 * w[13] } else { 0.0 };
                 let low = nb.iter().filter(|&&r| r != 0).count() < 13;
                 let safe = nb.iter().filter(|&&r| r != 0).count() < 9;
-                if l >= 1 && l <= 3 && !m.tspin && low && (!c.dig || safe) && c.style != 3 { rew -= 20.0 * w[14]; }
+                if l >= 1 && l <= 3 && !m.tspin && !m.mini && low && (!c.dig || safe) && c.style != 3 { rew -= 20.0 * w[14]; }
                 // 空けている縦穴を、消さずに塞ぐ置き方は地形が悪くなる
                 let (col, ready) = well_info(&n.b);
                 // ドネイト: Tがすぐ来て(ホールドか次の2個)TSDが撃てるなら、縦穴を塞いでもよい
@@ -467,7 +467,7 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
                 if c.dig && l > 0 { rew += (ren + 1) as f32 * 4.0 + af * 2.5; } // 掘りながら火力も出す
                 if p == T {
                     if m.tspin && l > 0 { rew += 5.0 * w[17] * l as f32 - holes(&nb).0 * 1.5 + well(&nb) * 1.5; }
-                    else { rew += w[9] - 4.0; }
+                    else if m.mini && l > 0 && n.b2b { rew += 8.0; } else { rew += w[9] - 4.0; }
                 }
             }
             if c.ren == 0 && !c.dig && l > 0 { rew -= (holes(&nb).0 - holes(&n.b).0).max(0.0) * 5.0; }
@@ -476,7 +476,7 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
             if c.ren == 0 && !c.dig && l >= 1 && l <= 3 && !m.tspin && nb.iter().any(|&r| r != 0)
                 && n.b.iter().filter(|&&r| r != 0).count() < 13 {
                 let better = well(&nb) > well(&n.b) || (tslot(&nb).0 >= 11.0 && tslot(&n.b).0 < 11.0);
-                if !better && c.style != 3 { rew -= 8.0; }
+                if !better && c.style != 3 && !m.mini { rew -= 8.0; }
             }
             // 穴を増やす置き方は、ほかの何より重く減点する
             let (tv, after_t) = tslot(&nb);
@@ -509,7 +509,7 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
                 if p != T && l == 0 && tslot(&n.b).0 >= 11.0 && tslot(&nb).0 < 11.0 { rew -= w[47]; }
             }
             // 連鎖の発動中は、消せる手があるかぎり消し続ける
-            if c.ren == 2 { rew += if l > 0 { 100.0 } else { -300.0 }; }
+            if c.ren == 2 { rew += if l > 0 { 100.0 - (l - 1) as f32 * 45.0 } else { -300.0 }; } // 1段ずつ消して長くつなぐ
             if n.first.is_none() {
                 if c.wait && c.ren == 0 && l > 0 { rew -= 25.0; } // 相殺外し: 今は消さない
                 if c.hint == Some(m.cells) { rew += 2.0; }
