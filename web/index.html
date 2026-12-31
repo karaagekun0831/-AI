@@ -28,8 +28,8 @@ button,select{font-size:1rem;padding:6px 16px}
 <p id="found"></p>
 <p><button id="clearPat">覚えた地形だけ全部消す（3秒長押し）</button></p>
 <details><summary>中盤テンプレを自分で描く</summary><p>組みたいブロックを紫にします。T-Spinの穴は空けたまま、屋根は描いてください。下の段をそろえて描きます。</p>
-<canvas id="draw_" width="200" height="160" style="cursor:pointer"></canvas><p><input id="shapeName" placeholder="名前"> <button id="drawSave">テンプレとして保存</button> <button id="drawFlip">左右反転</button> <button id="drawClear">消す</button> <span id="drawMsg"></span></p><div id="shapeList"></div></details>
-<details id="patBox"><summary>覚えた地形を見る</summary><div id="patList"></div></details>
+<canvas id="draw_" width="200" height="160" style="cursor:pointer"></canvas><p><input id="shapeName" placeholder="名前"> <button id="drawSave">テンプレとして保存</button> <button id="drawFlip">左右反転</button> <button id="drawClear">消す</button> <span id="drawMsg"></span></p><details><summary id="shapeSum">保存したテンプレ</summary><div id="shapeList" style="max-height:220px;overflow:auto"></div></details></details>
+<details id="patBox"><summary>覚えた地形を見る</summary><div id="patList" style="max-height:260px;overflow:auto"></div></details>
 <details><summary>データの移行</summary><p><button id="exportBtn">ファイルに書き出す</button> <label>読み込む <input type="file" id="importFile" accept=".json"></label></p></details>
 <p id="stats"></p>
 <p id="log" aria-live="polite"></p>
@@ -37,8 +37,8 @@ button,select{font-size:1rem;padding:6px 16px}
 <main><div><h2 id="name0">あなた</h2><canvas id="c0" width="400" height="550"></canvas></div>
 <div><h2>AI</h2><canvas id="c1" width="400" height="550"></canvas></div></main>
 <p id="pad"><button data-k="c">ホールド</button><button data-k="z">左回転</button><button data-k="arrowup">右回転</button><br><button data-k="arrowleft">←</button><button data-k="arrowdown">↓</button><button data-k="arrowright">→</button><button data-k=" ">落とす</button></p>
-<p style="opacity:.6">バージョン 40</p>
-<script src="ai.js?v=40"></script>
+<p style="opacity:.6">バージョン 41</p>
+<script src="ai.js?v=41"></script>
 <script>
 let P=[],running=false,game=0,watching=false;
 
@@ -115,7 +115,7 @@ const show=()=>P.forEach(draw);
 const nap=ms=>new Promise(r=>setTimeout(r,ms));
 let paused=false;const stunned=g=>performance.now()<(g.stun||0);
 async function sleep(ms){await nap(ms);while(running&&paused)await nap(50)}
-const worker=new Worker('worker.js?v=40'),waits={};let seq=0;
+const worker=new Worker('worker.js?v=41'),waits={};let seq=0;
 worker.onmessage=e=>{waits[e.data.id](e.data);delete waits[e.data.id]};
 worker.onerror=e=>{running=false;msg.textContent='AIの起動に失敗しました: '+e.message};
 const ask=d=>new Promise(r=>{d.id=++seq;waits[d.id]=r;worker.postMessage(d)});
@@ -232,7 +232,7 @@ let ga={pop:[],gen:1,games:0,adopted:0};try{const v=JSON.parse(localStorage.getI
 const gauss=()=>Math.sqrt(-2*Math.log(1-Math.random()))*Math.cos(6.283*Math.random());
 const mutate=(w,rate,size)=>w.map((v,k)=>{if(Math.random()<rate)v+=gauss()*size*(Math.abs(DEFAULT[k])*0.3+0.1);return k>=40?Math.max(0,v):k>=13&&k<24?Math.max(0,Math.min(4,v)):v});
 async function learn(size,id){
- const pool=Array.from({length:size},()=>new Worker('worker.js?v=40'));
+ const pool=Array.from({length:size},()=>new Worker('worker.js?v=41'));
  const active=()=>id==training&&(running||train.dataset.on);
  const began=performance.now(),before=ga.games; // 速さを測る
  const play=async(jobs,done)=>{let next=0;const out=Array(jobs.length);
@@ -275,7 +275,7 @@ train.onclick=()=>{train.blur();if(train.dataset.on){stopTraining();return}
  running=false;msg.textContent='学習中（対戦は止めています）';train.dataset.on='1';train.textContent='学習を止める';
  learn(Math.max(1,Math.min(16,(navigator.hardwareConcurrency||4)-1)),++training)};
 bench.onclick=()=>{bench.blur();if(running){stats.textContent='先に「対戦をやめる」を押してください';return}
- bench.disabled=true;stats.textContent='測定中… 0/300手';const w=new Worker('worker.js?v=40');
+ bench.disabled=true;stats.textContent='測定中… 0/300手';const w=new Worker('worker.js?v=41');
  let seed=1;const rnd=()=>(seed=seed*48271%2147483647)/2147483647,q=[];
  while(q.length<620){const bag=[...'IJLOSTZ'];while(bag.length)q.push(bag.splice(rnd()*bag.length|0,1)[0])}
  const end=t=>{stats.textContent=t;msg.textContent=t;w.terminate();bench.disabled=false};
@@ -315,7 +315,7 @@ const art=Array.from({length:8},()=>Array(10).fill(0));
 let shapes=[];try{shapes=JSON.parse(localStorage.getItem('shapes'))||[]}catch(e){}
 const validShape=v=>v&&typeof v.name=='string'&&Array.isArray(v.rows)&&v.rows.length<=8&&v.rows.every(r=>Number.isInteger(r)&&r>=0&&r<1024);
 function saveShapes(){try{localStorage.setItem('shapes',JSON.stringify(shapes))}catch(e){}
- shapeList.innerHTML='';shapes.forEach((v,k)=>{const d=document.createElement('p'),del=document.createElement('button'),name=document.createElement('span');
+ shapeSum.textContent=`保存したテンプレ（${shapes.length}個）`;shapeList.innerHTML='';shapes.forEach((v,k)=>{const d=document.createElement('p'),del=document.createElement('button'),name=document.createElement('span');
   name.textContent=v.name+' ';del.textContent='削除';del.onclick=()=>{shapes.splice(k,1);saveShapes()};
   const load=document.createElement('button');load.textContent='表示';load.onclick=()=>{art.forEach((r,y)=>r.forEach((_,x)=>r[x]=(v.rows[y]||0)>>x&1));paint()};
   d.append(name,load,del);shapeList.append(d)})}
