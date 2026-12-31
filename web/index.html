@@ -36,8 +36,8 @@ button,select{font-size:1rem;padding:6px 16px}
 <main><div><h2 id="name0">あなた</h2><canvas id="c0" width="400" height="550"></canvas></div>
 <div><h2>AI</h2><canvas id="c1" width="400" height="550"></canvas></div></main>
 <p id="pad"><button data-k="c">ホールド</button><button data-k="z">左回転</button><button data-k="arrowup">右回転</button><br><button data-k="arrowleft">←</button><button data-k="arrowdown">↓</button><button data-k="arrowright">→</button><button data-k=" ">落とす</button></p>
-<p style="opacity:.6">バージョン 35</p>
-<script src="ai.js?v=35"></script>
+<p style="opacity:.6">バージョン 36</p>
+<script src="ai.js?v=36"></script>
 <script>
 let P=[],running=false,game=0,watching=false;
 
@@ -114,7 +114,7 @@ const show=()=>P.forEach(draw);
 const nap=ms=>new Promise(r=>setTimeout(r,ms));
 let paused=false;const stunned=g=>performance.now()<(g.stun||0);
 async function sleep(ms){await nap(ms);while(running&&paused)await nap(50)}
-const worker=new Worker('worker.js?v=35'),waits={};let seq=0;
+const worker=new Worker('worker.js?v=36'),waits={};let seq=0;
 worker.onmessage=e=>{waits[e.data.id](e.data);delete waits[e.data.id]};
 worker.onerror=e=>{running=false;msg.textContent='AIの起動に失敗しました: '+e.message};
 const ask=d=>new Promise(r=>{d.id=++seq;waits[d.id]=r;worker.postMessage(d)});
@@ -229,7 +229,7 @@ let ga={pop:[],gen:1,games:0,adopted:0};try{const v=JSON.parse(localStorage.getI
 const gauss=()=>Math.sqrt(-2*Math.log(1-Math.random()))*Math.cos(6.283*Math.random());
 const mutate=(w,rate,size)=>w.map((v,k)=>{if(Math.random()<rate)v+=gauss()*size*(Math.abs(DEFAULT[k])*0.3+0.1);return k>=13&&k<24?Math.max(0,Math.min(4,v)):v});
 async function learn(size,id){
- const pool=Array.from({length:size},()=>new Worker('worker.js?v=35'));
+ const pool=Array.from({length:size},()=>new Worker('worker.js?v=36'));
  const active=()=>id==training&&(running||train.dataset.on);
  const began=performance.now(),before=ga.games; // 速さを測る
  const play=async(jobs,done)=>{let next=0;const out=Array(jobs.length);
@@ -260,7 +260,7 @@ train.onclick=()=>{train.blur();if(train.dataset.on){stopTraining();return}
  running=false;msg.textContent='学習中（対戦は止めています）';train.dataset.on='1';train.textContent='学習を止める';
  learn(Math.max(1,Math.min(16,(navigator.hardwareConcurrency||4)-1)),++training)};
 bench.onclick=()=>{bench.blur();if(running){stats.textContent='先に「対戦をやめる」を押してください';return}
- bench.disabled=true;stats.textContent='測定中… 0/300手';const w=new Worker('worker.js?v=35');
+ bench.disabled=true;stats.textContent='測定中… 0/300手';const w=new Worker('worker.js?v=36');
  let seed=1;const rnd=()=>(seed=seed*48271%2147483647)/2147483647,q=[];
  while(q.length<620){const bag=[...'IJLOSTZ'];while(bag.length)q.push(bag.splice(rnd()*bag.length|0,1)[0])}
  const end=t=>{stats.textContent=t;msg.textContent=t;w.terminate();bench.disabled=false};
