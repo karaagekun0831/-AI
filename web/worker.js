@@ -1,8 +1,8 @@
 // AIを別スレッドで動かすので、画面が固まらない
-importScripts('ai.js?v=41');
+importScripts('ai.js?v=44');
 const PIECES='IJLOSTZ';
-const LEVEL={25:[1,4,0.25],50:[2,6,0.08],75:[6,8,0],100:[6,18,0]};
-const ready=fetch('ai.wasm?v=41').then(r=>r.arrayBuffer()).then(b=>WebAssembly.instantiate(b)).then(r=>r.instance.exports);
+const LEVEL={25:[1,4,0.25],50:[2,6,0.08],75:[6,11,0],100:[6,22,0]};
+const ready=fetch('ai.wasm?v=44').then(r=>r.arrayBuffer()).then(b=>WebAssembly.instantiate(b)).then(r=>r.instance.exports);
 let PAT=[]; // 対戦から見つけた地形
 function setIO(io,d,depth,width){
  const id=p=>p?PIECES.indexOf(p):-1;
@@ -10,7 +10,7 @@ function setIO(io,d,depth,width){
  const pat=(d.patterns||PAT).slice(0,48);io[99]=pat.length;pat.forEach((k,i)=>io[100+i]=k);io[24]=id(d.cur);io[25]=id(d.hold);io[26]=d.next.length;d.next.forEach((p,i)=>io[27+i]=id(p));
  io.set([d.b2b?1:0,d.ren,depth,width,d.ctx.push,d.ctx.wait?1:0,d.ctx.ren=='fire'?2:d.ctx.ren?1:0],32);
  d.weights.forEach((w,i)=>io[i<10?39+i:i<13?51+i:i<24?135+i:136+i]=Math.round(w*1000));
- io[84]=d.ctx.kill?1:0;io[83]=d.garbage||0;
+ io[84]=d.ctx.kill?1:0;io[85]=d.b2bn||0;io[83]=d.garbage||0;
  io[60]=[...(d.bag||'')].reduce((m,p)=>m|1<<PIECES.indexOf(p),0)}
 // 1手打つ(学習と測定用)。置けなければfalse
 function step(wasm,p,depth,width){
@@ -20,16 +20,17 @@ function step(wasm,p,depth,width){
   const low=m=>Math.max(...m.cells.map(c=>c[1])),m=places(p.b,cur,true).filter(m=>m.cells.some(c=>c[1]>=4)).sort((a,b)=>low(b)-low(a))[0];
   if(!m)return false;p.miss=(p.miss||0)+1;io[50]=1;io[51]=0;io[52]=0;m.cells.forEach(([x,y],k)=>{io[53+k*2]=x;io[54+k*2]=y})}
  if(io[51]){if(!p.hold)p.i++;p.hold=cur}
- let n,a;[p.b,n]=aLock(p.b,[0,1,2,3].map(k=>[io[53+k*2],io[54+k*2]]));[a,p.b2b,p.ren]=attack(n,!!io[52],p.b2b,p.ren,p.b);
- p.x=Math.min(...[0,1,2,3].map(k=>io[53+k*2]));p.atk+=a;p.lines=(p.lines||0)+n;p.n++;p.out=n?0:-1;p.send=a;return true}
+ let n,a;const before=p.b,cs=[0,1,2,3].map(k=>[io[53+k*2],io[54+k*2]]),ts=!!io[52];[p.b,n]=aLock(p.b,[0,1,2,3].map(k=>[io[53+k*2],io[54+k*2]]));[a,p.b2b,p.ren]=attack(n,!!io[52],p.b2b,p.ren,p.b);
+ p.x=Math.min(...[0,1,2,3].map(k=>io[53+k*2]));p.won=donationStep(p,before,cs,p.b,n,ts);p.atk+=a;p.lines=(p.lines||0)+n;p.n++;p.out=n?0:-1;p.send=a;return true}
 const newPlayer=(w,q)=>({w,q,b:Array(24).fill(0),hold:null,i:0,b2b:false,ren:-1,atk:0,n:0,pend:0});
 // 対戦形式の学習。大きな火力につながった地形も持ち帰る
 function playVs(wasm,w,opp,q){
  const ps=[newPlayer(w,q),newPlayer(opp,q)],hist=[],atks=[],found={};
  const end=win=>({score:(win>0?40:win<0?-40:0)+ps[0].atk-ps[1].atk*0.5,win:win||Math.sign(ps[0].atk-ps[1].atk),found});
- for(let t=0;t<70;t++)for(let k=0;k<2;k++){const p=ps[k],o=ps[1-k];
+ for(let t=0;t<125;t++)for(let k=0;k<2;k++){const p=ps[k],o=ps[1-k];
   if(k==0){hist.push(p.b.slice());if(hist.length>4)hist.shift()}
   if(!step(wasm,p,2,4))return end(k?1:-1);
+  if(p.won)for(const key of p.won)found[key]=Math.max(found[key]||0,60); /* 成功したドネイトは高く評価 */
   if(k==0){atks.push(p.send);if(atks.length>4)atks.shift()}
   if(k==0&&p.send>=4){const q=patternScore(atks,hist[0],p.b);for(let x=Math.max(0,p.x-1);x<=Math.min(6,p.x);x++){const key=patternKey(hist[0],x);if(key)found[key]=Math.max(found[key]||0,q)}}
   const cut=Math.min(p.send,p.pend);p.pend-=cut;o.pend+=p.send-cut;
@@ -53,6 +54,9 @@ function oppAttack(o){let best=0;
 onmessage=async e=>{
  try{
   if(e.data.patterns)PAT=e.data.patterns;
+  if(e.data.type=='solo'){const w=await ready,p=newPlayer(e.data.weights,e.data.q);let alive=true;
+   while(alive&&p.n<125)alive=step(w,p,2,4);
+   postMessage({id:e.data.id,score:p.atk*0.6-(alive?0:40),win:0,found:{}});return}
   if(e.data.type=='train'){const w=await ready;postMessage({id:e.data.id,...playVs(w,e.data.weights,e.data.opp,e.data.q)});return}
   if(e.data.type=='bench'){const w=await ready,p=newPlayer(e.data.weights,e.data.q);let alive=true;
    while(alive&&p.n<300){alive=step(w,p,4,8);if(p.n%5==0)postMessage({progress:p.n});if(alive&&p.n%14==0){const g=1023^(1<<(p.n/14%10));p.b=p.b.slice(2).concat([g,g])}}
@@ -75,7 +79,7 @@ onmessage=async e=>{
   // 開幕TD: 撃つまではテンプレを固定する (お邪魔待ちやパフェ探索より先)
   if(!mv&&d.td&&d.early&&!d.cleared){mv=book(d.rows,d.cur,d.hold,d.next,d.book,false,true);if(mv)name=mv.name}
   // 開幕TD: 2ライン以上のT-Spinが撃てるなら、必ず撃つ
-  if(!mv&&!d.ctx.ren&&!d.opening&&(d.td&&d.early||lv>=75&&!d.ctx.wait)&&(d.cur=='T'||(d.hold||d.next[0])=='T')){
+  if(!mv&&!d.ctx.ren&&!d.opening&&(d.td&&d.early||lv>=75&&(!d.ctx.wait||d.shapes&&d.shapes.length&&d.pending==0))&&(d.cur=='T'||(d.hold||d.next[0])=='T')){
    const t=places(d.rows,'T',true).filter(m=>m.tspin).map(m=>({m,n:aLock(d.rows,m.cells)[1]})).filter(v=>v.n>=2).sort((a,b)=>b.n-a.n)[0];
    if(t){mv={cells:t.m.cells,hold:d.cur!='T',tspin:true,key:t.m.key,prev:t.m.prev};note=d.td&&d.early?'開幕TDを発火します':'T-Spinを発火します'}}
   // 開幕TDは組むのを優先し、あと4ミノ以内で確実に取れる簡単なパフェだけ調べる
