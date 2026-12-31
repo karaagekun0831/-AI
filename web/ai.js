@@ -211,10 +211,16 @@ const PCC=new Map(); // 同じ形の置き方は覚えて使い回す
 const pcKey=f=>(f[0]+f[1]*1024)+(f[2]+f[3]*1024)*1048576,PID={I:0,J:1,L:2,O:3,S:4,T:5,Z:6};
 function pcNext(f,H,p){const k=pcKey(f)*64+H*8+PID[p];let r=PCC.get(k);
  if(!r){r=[];for(const m of pcReach(f,H,p)){const [g,n]=pcPlace(f,H,m.mv);if(!n||pcOk(g,n))r.push([g,n])}if(PCC.size>200000)PCC.clear();PCC.set(k,r)}return r}
+// 縦パリティ: 奇数列と偶数列の空きの差は、L・J・Tで2、Iで4までしか埋められない (ライン消去では変わらない)
+function columnOk(f,H,q,i,hold){let diff=0,need=0;
+ for(let y=0;y<H;y++){let e=1023&~f[y];for(let x=0;e;x++,e>>=1)if(e&1){diff+=x&1?-1:1;need++}}
+ need/=4;let can=0;const add=p=>{can+=p=='I'?4:p=='L'||p=='J'||p=='T'?2:0};
+ if(hold)add(hold);for(let k=i;k<i+need+(hold?0:1)&&k<q.length;k++)add(q[k]);
+ return Math.abs(diff)<=can}
 function pcDFS(f,H,q,i,hold,memo,budget){
  if(H==0)return true;if(--budget.n<0)return false;
  const cur=q[i];if(!cur&&!hold)return false;
- const key=pcKey(f)*256+i*8+(hold?PID[hold]:7);if(memo.has(key))return false;
+ const key=pcKey(f)*256+i*8+(hold?PID[hold]:7);if(memo.has(key))return false;if(!columnOk(f,H,q,i,hold)){memo.add(key);return false}
  const ch=[];if(cur)ch.push([cur,hold,i+1]);
  if(hold){if(hold!=cur&&cur)ch.push([hold,cur,i+1])}else if(q[i+1])ch.push([q[i+1],cur,i+2]);
  for(const [p,h,j] of ch)for(const [g,n] of pcNext(f,H,p)){if(pcDFS(g,n,q,j,h,memo,budget))return true}
