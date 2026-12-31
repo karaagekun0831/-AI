@@ -123,7 +123,7 @@ function midFit(b,v){
   const pieces=v.pieces.map(t=>({p:t.p,cells:t.cells.map(up)}));
   if(pieces.every(t=>t.cells.every(c=>full(b,c))||t.cells.every(c=>!full(b,c))))return {name:v.name,base,pieces}}
  return null}
-function book(b,cur,held,next,which,room){
+function book(b,cur,held,next,which,room,stick){ // stick: 1ミノでも置けるなら続ける
  if(which=='none')return null;
  const count=b.reduce((n,r)=>{while(r){r&=r-1;n++}return n},0);
  const cache=new Map();
@@ -147,7 +147,7 @@ function book(b,cur,held,next,which,room){
      const sub=dfs(aLock(b,m.cells)[0],next[ni],nh,ni+1,rem.filter(x=>x!=t));
      if(sub.n+1>res.n)res={n:sub.n+1,move:{cells:m.cells,hold:used,tspin:false,key:m.key,prev:m.prev}}}}
    memo.set(key,res);return res};
-  const r=dfs(b,cur,held,0,rem),need=Math.min(rem.length,v.name=='dpc'?3:4);
+  const r=dfs(b,cur,held,0,rem),need=stick&&v.name!='mid'?1:Math.min(rem.length,v.name=='dpc'?3:4);
   if(r.n>=need){const score=r.n*10-rem.length;if(!best||score>best.score)best={score,move:{...r.move,name:v.name}}}}
  return best&&best.move}
 // パフェ探索: 見えているミノだけで4段以内のパフェを探す
