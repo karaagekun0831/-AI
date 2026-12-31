@@ -1,8 +1,8 @@
 // AIを別スレッドで動かすので、画面が固まらない
-importScripts('ai.js?v=37');
+importScripts('ai.js?v=40');
 const PIECES='IJLOSTZ';
 const LEVEL={25:[1,4,0.25],50:[2,6,0.08],75:[6,8,0],100:[6,18,0]};
-const ready=fetch('ai.wasm?v=37').then(r=>r.arrayBuffer()).then(b=>WebAssembly.instantiate(b)).then(r=>r.instance.exports);
+const ready=fetch('ai.wasm?v=40').then(r=>r.arrayBuffer()).then(b=>WebAssembly.instantiate(b)).then(r=>r.instance.exports);
 let PAT=[]; // 対戦から見つけた地形
 function setIO(io,d,depth,width){
  const id=p=>p?PIECES.indexOf(p):-1;
@@ -21,7 +21,7 @@ function step(wasm,p,depth,width){
   if(!m)return false;p.miss=(p.miss||0)+1;io[50]=1;io[51]=0;io[52]=0;m.cells.forEach(([x,y],k)=>{io[53+k*2]=x;io[54+k*2]=y})}
  if(io[51]){if(!p.hold)p.i++;p.hold=cur}
  let n,a;[p.b,n]=aLock(p.b,[0,1,2,3].map(k=>[io[53+k*2],io[54+k*2]]));[a,p.b2b,p.ren]=attack(n,!!io[52],p.b2b,p.ren,p.b);
- p.x=Math.min(...[0,1,2,3].map(k=>io[53+k*2]));p.atk+=a;p.n++;p.out=n?0:-1;p.send=a;return true}
+ p.x=Math.min(...[0,1,2,3].map(k=>io[53+k*2]));p.atk+=a;p.lines=(p.lines||0)+n;p.n++;p.out=n?0:-1;p.send=a;return true}
 const newPlayer=(w,q)=>({w,q,b:Array(24).fill(0),hold:null,i:0,b2b:false,ren:-1,atk:0,n:0,pend:0});
 // 対戦形式の学習。大きな火力につながった地形も持ち帰る
 function playVs(wasm,w,opp,q){
@@ -56,7 +56,7 @@ onmessage=async e=>{
   if(e.data.type=='train'){const w=await ready;postMessage({id:e.data.id,...playVs(w,e.data.weights,e.data.opp,e.data.q)});return}
   if(e.data.type=='bench'){const w=await ready,p=newPlayer(e.data.weights,e.data.q);let alive=true;
    while(alive&&p.n<300){alive=step(w,p,4,8);if(p.n%5==0)postMessage({progress:p.n});if(alive&&p.n%14==0){const g=1023^(1<<(p.n/14%10));p.b=p.b.slice(2).concat([g,g])}}
-   postMessage({id:e.data.id,atk:p.atk,n:p.n,miss:p.miss||0});return}
+   postMessage({id:e.data.id,atk:p.atk,n:p.n,lines:p.lines||0,miss:p.miss||0});return}
   const d=e.data,wasm=await ready,lv=+d.level;
   let [depth,width,miss]=LEVEL[lv];
   if(Math.random()<miss&&!d.ctx.ren){depth=1;width=1}
@@ -72,8 +72,10 @@ onmessage=async e=>{
    else if((d.pending>0||inc>=4)&&me+d.pending+inc<=15){d.ctx.wait=true;d.ctx.push=0;note='相殺を外すために積んでいます'}
   }
   // 1) DPCの形 → 2) パフェ → 3) テンプレ
+  // 開幕TD: 撃つまではテンプレを固定する (お邪魔待ちやパフェ探索より先)
+  if(!mv&&d.td&&d.early&&!d.cleared){mv=book(d.rows,d.cur,d.hold,d.next,d.book,false,true);if(mv)name=mv.name}
   // 開幕TD: 2ライン以上のT-Spinが撃てるなら、必ず撃つ
-  if(!d.ctx.ren&&(d.td&&d.early||lv>=75&&!d.ctx.wait)&&(d.cur=='T'||(d.hold||d.next[0])=='T')){
+  if(!mv&&!d.ctx.ren&&!d.opening&&(d.td&&d.early||lv>=75&&!d.ctx.wait)&&(d.cur=='T'||(d.hold||d.next[0])=='T')){
    const t=places(d.rows,'T',true).filter(m=>m.tspin).map(m=>({m,n:aLock(d.rows,m.cells)[1]})).filter(v=>v.n>=2).sort((a,b)=>b.n-a.n)[0];
    if(t){mv={cells:t.m.cells,hold:d.cur!='T',tspin:true,key:t.m.key,prev:t.m.prev};note=d.td&&d.early?'開幕TDを発火します':'T-Spinを発火します'}}
   // 開幕TDは組むのを優先し、あと4ミノ以内で確実に取れる簡単なパフェだけ調べる
