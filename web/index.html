@@ -36,8 +36,8 @@ button,select{font-size:1rem;padding:6px 16px}
 <main><div><h2 id="name0">あなた</h2><canvas id="c0" width="400" height="550"></canvas></div>
 <div><h2>AI</h2><canvas id="c1" width="400" height="550"></canvas></div></main>
 <p id="pad"><button data-k="c">ホールド</button><button data-k="z">左回転</button><button data-k="arrowup">右回転</button><br><button data-k="arrowleft">←</button><button data-k="arrowdown">↓</button><button data-k="arrowright">→</button><button data-k=" ">落とす</button></p>
-<p style="opacity:.6">バージョン 36</p>
-<script src="ai.js?v=36"></script>
+<p style="opacity:.6">バージョン 37</p>
+<script src="ai.js?v=37"></script>
 <script>
 let P=[],running=false,game=0,watching=false;
 
@@ -114,7 +114,7 @@ const show=()=>P.forEach(draw);
 const nap=ms=>new Promise(r=>setTimeout(r,ms));
 let paused=false;const stunned=g=>performance.now()<(g.stun||0);
 async function sleep(ms){await nap(ms);while(running&&paused)await nap(50)}
-const worker=new Worker('worker.js?v=36'),waits={};let seq=0;
+const worker=new Worker('worker.js?v=37'),waits={};let seq=0;
 worker.onmessage=e=>{waits[e.data.id](e.data);delete waits[e.data.id]};
 worker.onerror=e=>{running=false;msg.textContent='AIの起動に失敗しました: '+e.message};
 const ask=d=>new Promise(r=>{d.id=++seq;waits[d.id]=r;worker.postMessage(d)});
@@ -153,7 +153,7 @@ async function aiTurn(id,idx){
   const want=pieceOf(mv.cells);
   if(want&&g.m.p!=want&&(g.hold||g.q[0])==want)hold(g);
   if(want&&g.m.p!=want){drop(g);show();continue} /* 念のため: 合わないときはそのまま落とす */
-  const path=hardPath(g,mv.cells)||mv.path;const soft=path.includes('d');
+  const path=mv.spin?mv.path:hardPath(g,mv.cells)||mv.path;const soft=path.includes('d');
   while(path[path.length-1]=='d')path.pop();
   const step={25:150,50:90,75:40,100:18}[level.value],t0=performance.now();
   for(const act of path){await sleep(act=='d'?12:step);if(!running||id!=game)return;
@@ -218,18 +218,18 @@ addEventListener('keydown',e=>{if(e.code=='Escape'&&!waiting&&!e.repeat)setPause
 addEventListener('blur',()=>setPause(true));
 keyUI();
 let weights=[...DEFAULT];
-try{const v=JSON.parse(localStorage.getItem('weights'));if(v&&v.length==40)weights=v}catch(e){}
+try{const v=JSON.parse(localStorage.getItem('weights'));if(v&&v.length==48)weights=v}catch(e){}
 function bags(len){const q=[];while(q.length<len){const bag=[...'IJLOSTZ'];while(bag.length)q.push(bag.splice(Math.random()*bag.length|0,1)[0])}return q}
 let training=0;
 function stopTraining(){training++;train.textContent='AIを学習させる';train.dataset.on=''}
 // 学習: 今の一番強い評価と対戦させて、勝ち越した案だけ採用する
 const call=(w,msg)=>new Promise((ok,ng)=>{w.onmessage=e=>e.data.error?ng(e.data.error):ok(e.data);w.onerror=ng;w.postMessage(msg)});
 // 遺伝的アルゴリズム: 良い重み同士を掛け合わせ、少し変化させて世代を重ねる
-let ga={pop:[],gen:1,games:0,adopted:0};try{const v=JSON.parse(localStorage.getItem('ga'));if(v&&v.pop.every(p=>p.length==40))ga=v}catch(e){}
+let ga={pop:[],gen:1,games:0,adopted:0};try{const v=JSON.parse(localStorage.getItem('ga'));if(v&&v.pop.every(p=>p.length==48))ga=v}catch(e){}
 const gauss=()=>Math.sqrt(-2*Math.log(1-Math.random()))*Math.cos(6.283*Math.random());
-const mutate=(w,rate,size)=>w.map((v,k)=>{if(Math.random()<rate)v+=gauss()*size*(Math.abs(DEFAULT[k])*0.3+0.1);return k>=13&&k<24?Math.max(0,Math.min(4,v)):v});
+const mutate=(w,rate,size)=>w.map((v,k)=>{if(Math.random()<rate)v+=gauss()*size*(Math.abs(DEFAULT[k])*0.3+0.1);return k>=40?Math.max(0,v):k>=13&&k<24?Math.max(0,Math.min(4,v)):v});
 async function learn(size,id){
- const pool=Array.from({length:size},()=>new Worker('worker.js?v=36'));
+ const pool=Array.from({length:size},()=>new Worker('worker.js?v=37'));
  const active=()=>id==training&&(running||train.dataset.on);
  const began=performance.now(),before=ga.games; // 速さを測る
  const play=async(jobs,done)=>{let next=0;const out=Array(jobs.length);
@@ -260,7 +260,7 @@ train.onclick=()=>{train.blur();if(train.dataset.on){stopTraining();return}
  running=false;msg.textContent='学習中（対戦は止めています）';train.dataset.on='1';train.textContent='学習を止める';
  learn(Math.max(1,Math.min(16,(navigator.hardwareConcurrency||4)-1)),++training)};
 bench.onclick=()=>{bench.blur();if(running){stats.textContent='先に「対戦をやめる」を押してください';return}
- bench.disabled=true;stats.textContent='測定中… 0/300手';const w=new Worker('worker.js?v=36');
+ bench.disabled=true;stats.textContent='測定中… 0/300手';const w=new Worker('worker.js?v=37');
  let seed=1;const rnd=()=>(seed=seed*48271%2147483647)/2147483647,q=[];
  while(q.length<620){const bag=[...'IJLOSTZ'];while(bag.length)q.push(bag.splice(rnd()*bag.length|0,1)[0])}
  const end=t=>{stats.textContent=t;msg.textContent=t;w.terminate();bench.disabled=false};
@@ -291,7 +291,7 @@ patBox.ontoggle=showPat;
 longPress(clearPat,()=>true,()=>{patterns={};savePat()});
 exportBtn.onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({weights,patterns,shapes,keys:conf})],{type:'application/json'}));a.download='tetris-ai-data.json';a.click()};
 importFile.onchange=async()=>{try{const d=JSON.parse(await importFile.files[0].text());
- if(Array.isArray(d.weights)&&d.weights.length==40&&d.weights.every(Number.isFinite)){weights=d.weights;localStorage.setItem('weights',JSON.stringify(weights))}
+ if(Array.isArray(d.weights)&&d.weights.length==48&&d.weights.every(Number.isFinite)){weights=d.weights;localStorage.setItem('weights',JSON.stringify(weights))}
  if(d.patterns){for(const k in d.patterns)if(Number.isInteger(+k)&&Number.isFinite(d.patterns[k]))patterns[+k]=d.patterns[k];savePat()}
  if(Array.isArray(d.shapes)){shapes=d.shapes.filter(validShape);saveShapes()}
  if(d.keys){for(const k in conf)if(typeof d.keys[k]==typeof conf[k])conf[k]=d.keys[k];save();keyUI()}
