@@ -50,7 +50,7 @@ fn hit(b: &Board, m: &Mask, x: i32, y: i32) -> bool {
 }
 
 #[derive(Clone, Copy)]
-struct Place { cells: Cells, tspin: bool }
+struct Place { cells: Cells, tspin: bool, mini: bool }
 
 fn places(b: &Board, p: usize) -> Vec<Place> {
     let shapes: [Cells; 4] = [shape_of(p,0), shape_of(p,1), shape_of(p,2), shape_of(p,3)];
@@ -74,7 +74,8 @@ fn places(b: &Board, p: usize) -> Vec<Place> {
             let corners = [(0,0),(2,0),(0,2),(2,2)].iter().filter(|&&(i,j)| filled(b, x+i, y+j)).count();
             let front = [[(0,0),(2,0)], [(2,0),(2,2)], [(0,2),(2,2)], [(0,0),(0,2)]][r].iter().all(|&(i,j)| filled(b, x+i, y+j));
             let tspin = p == T && spun > 0 && corners >= 3 && (front || spun == 2);
-            if !out.iter().any(|o| o.cells == cells && o.tspin == tspin) { out.push(Place { cells, tspin }); }
+            let mini = p == T && spun > 0 && corners >= 3 && !tspin;
+            if !out.iter().any(|o| o.cells == cells && o.tspin == tspin && o.mini == mini) { out.push(Place { cells, tspin, mini }); }
         }
         if p != 3 {
             for (slot, d) in [(3usize, 1i32), (4, -1)] {
@@ -106,10 +107,10 @@ fn lock(b: &Board, cells: &Cells) -> (Board, i32) {
 }
 
 const REN: [i32; 12] = [0,0,1,1,2,2,3,3,4,4,4,5];
-fn attack(n: i32, tspin: bool, b2b: bool, ren: i32, b: &Board) -> (i32, bool, i32) {
+fn attack(n: i32, tspin: bool, mini: bool, b2b: bool, ren: i32, b: &Board) -> (i32, bool, i32) {
     if n == 0 { return (0, b2b, -1); }
     let ren = ren + 1;
-    let hard = tspin || n == 4;
+    let hard = tspin || mini || n == 4;
     let mut a = if tspin { n * 2 } else { [0,0,1,2,4][n as usize] };
     a += (hard && b2b) as i32 + REN[ren.min(11) as usize];
     if b.iter().all(|&r| r == 0) { a = 10; }
@@ -128,7 +129,7 @@ fn holes(b: &Board) -> (f32, f32) {
     (h as f32, cov as f32)
 }
 
-fn shape_score(b: &Board, w: &[f32; 40]) -> f32 {
+fn shape_score(b: &Board, w: &[f32; 48]) -> f32 {
     let mut h = [0i32; 10];
     for x in 0..10 { if let Some(y) = (0..24).find(|&y| b[y] >> x & 1 == 1) { h[x] = 24 - y as i32; } }
     let well = (0..10).min_by_key(|&x| h[x]).unwrap();
@@ -141,8 +142,8 @@ fn shape_score(b: &Board, w: &[f32; 40]) -> f32 {
         trans += ((v ^ (v >> 1)) & 2047).count_ones();
     }
     let (ho, cov) = holes(b);
-    w[0] * h.iter().sum::<i32>() as f32 + w[1] * ho + w[2] * cov + w[3] * bump as f32
-        + w[4] * ((mx - 10).max(0).pow(2)) as f32 + w[5] * trans as f32
+    w[0] * (h.iter().sum::<i32>() as f32 * 0.1 + h.iter().map(|&v| (v - 13).max(0)).sum::<i32>() as f32 * 3.0) + w[1] * ho + w[2] * cov + w[3] * bump as f32
+        + w[4] * ((mx - 13).max(0).pow(2) * 4) as f32 + w[5] * trans as f32
 }
 
 /// T-Spinの形を探し、(点数, 撃った後の盤面) を返す
@@ -322,12 +323,12 @@ fn stuck_pieces(b: &Board) -> u32 {
     stuck
 }
 /// 余裕があるときの積み込み: 高さを許し、テトリスの準備と左右のそろいを評価する
-fn stack_bonus(b: &Board, w: &[f32; 40]) -> f32 {
+fn stack_bonus(b: &Board, w: &[f32; 48]) -> f32 {
     let mut h = [0i32; 10];
     for x in 0..10 { if let Some(y) = (0..24).find(|&y| b[y] >> x & 1 == 1) { h[x] = 24 - y as i32; } }
     if *h.iter().max().unwrap() > 14 || holes(b).0 > 1.0 { return 0.0; }
     let (col, ready) = well_info(b);
-    let mut score = -w[0] * 0.6 * h.iter().sum::<i32>() as f32; // 高さの減点を弱める
+    let mut score = 0.0f32; let _ = w;
     if ready > 0 {
         let well = col.trailing_zeros() as usize;
         score += ready.min(8) as f32 * 1.5;
@@ -429,9 +430,9 @@ fn ren_score(b: &Board, lines: i32, ren: i32, fire: bool) -> f32 {
     ready * 5.0 + cells as f32 * 1.5 - holes(&left).0 * 30.0 - off * 8.0 - shape - if lines > 0 { 25.0 } else { 0.0 }
 }
 
-struct Ctx { style: i32, pats: std::collections::HashSet<i32>, room: bool, hint: Option<Cells>, dig: bool, bag: i32, push: f32, wait: bool, ren: i32, w: [f32; 40] }
+struct Ctx { garbage: usize, hole: Option<usize>, kill: bool, style: i32, pats: std::collections::HashSet<i32>, room: bool, hint: Option<Cells>, dig: bool, bag: i32, push: f32, wait: bool, ren: i32, w: [f32; 48] }
 #[derive(Clone, Copy)]
-struct Node { score: f32, rew: f32, b: Board, cur: Option<usize>, hold: Option<usize>, i: usize, b2b: bool, ren: i32, first: Option<(Place, bool)>, second: Option<Cells> }
+struct Node { score: f32, rew: f32, b: Board, cur: Option<usize>, hold: Option<usize>, i: usize, b2b: bool, ren: i32, sent: i32, first: Option<(Place, bool)>, second: Option<Cells> }
 
 fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
     let w = &c.w;
@@ -444,7 +445,7 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
         for m in places(&n.b, p) {
             if m.cells.iter().all(|q| q.1 < 4) { continue; }
             let (nb, l) = lock(&n.b, &m.cells);
-            let (a, b2b, ren) = attack(l, m.tspin, n.b2b, n.ren, &nb);
+            let (a, b2b, ren) = attack(l, m.tspin, m.mini, n.b2b, n.ren, &nb);
             let af = a as f32;
             let mut rew = n.rew + w[6] * af + if l > 0 && a == 0 && !c.dig { w[7] } else { 0.0 };
             if c.ren == 0 {
@@ -489,6 +490,23 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
             }
             if c.ren == 0 {
                 for (k, v) in move_features(&n.b, &nb, &m, p, l, a, ren).iter().enumerate() { rew += w[34 + k] * v; }
+            }
+            if c.ren == 0 {
+                // お邪魔を巻き込んだテトリス・T-Spin
+                if n.first.is_none() && c.garbage > 0 && (l == 4 || (m.tspin && l >= 2)) {
+                    let dug = (24 - c.garbage..24).any(|y| {
+                        let add = m.cells.iter().filter(|q| q.1 as usize == y).fold(0u32, |v, q| v | (1 << q.0));
+                        n.b[y] | add == FULL
+                    });
+                    if dug { rew += w[43]; }
+                }
+                if c.kill { rew += af * w[44]; } // 相手が窒息間近なら押し切る
+                // テトリスできるのに小さく消さない
+                let tall = n.b.iter().filter(|&&r| r != 0).count() >= 17;
+                if !tall && (p == 0 || n.hold == Some(0)) && l >= 1 && l <= 3 && !m.tspin && !m.mini && well_info(&n.b).1 >= 4 { rew -= w[46]; }
+                if l == 4 { rew += w[46] * 0.5; }
+                // できているT-Spinの穴を埋めない
+                if p != T && l == 0 && tslot(&n.b).0 >= 11.0 && tslot(&nb).0 < 11.0 { rew -= w[47]; }
             }
             // 連鎖の発動中は、消せる手があるかぎり消し続ける
             if c.ren == 2 { rew += if l > 0 { 100.0 } else { -300.0 }; }
@@ -548,7 +566,28 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
                 if v >= 7.0 && side_stack(&after) { s += 5.0; }
                 s + if b2b { w[8] } else { 0.0 } + if hold == Some(T) { 3.0 } else { 0.0 }
             };
-            out.push(Node { score, rew, b: nb, cur: next.get(i).copied(), hold, i: i + 1, b2b, ren,
+            // 追加の報酬 (w[40]〜w[45])
+            let sent = n.sent + a;
+            let score = if c.ren > 0 { score } else {
+                let mut x = 0.0f32;
+                if sent >= 4 { x += w[40] * (sent * sent).min(400) as f32; } // スパイク
+                if let Some(hc) = c.hole { // お邪魔の穴まで直通
+                    let top = (0..24usize).find(|&y| nb[y] >> hc & 1 == 1).unwrap_or(24);
+                    if top + c.garbage >= 24 { x += w[41]; }
+                }
+                let (col, ready) = well_info(&nb);
+                if (hold == Some(0) && ready >= 4) || (hold == Some(T) && tslot(&nb).0 >= 11.0) { x += w[42]; } // 攻撃待機
+                let wx = col.trailing_zeros() as usize;
+                if ready > 0 && wx >= 2 && wx <= 7 { // 中を開けるときは両側の高さをそろえる
+                    let mut h = [0i32; 10];
+                    for k in 0..10 { if let Some(y) = (0..24usize).find(|&y| nb[y] >> k & 1 == 1) { h[k] = 24 - y as i32; } }
+                    let left = h[..wx].iter().sum::<i32>() as f32 / wx as f32;
+                    let right = h[wx + 1..].iter().sum::<i32>() as f32 / (9 - wx) as f32;
+                    x -= (left - right).abs() * w[45];
+                }
+                score + x
+            };
+            out.push(Node { score, rew, b: nb, sent, cur: next.get(i).copied(), hold, i: i + 1, b2b, ren,
                 first: n.first.or(Some((m, used))), second: if n.first.is_some() { n.second.or(Some(m.cells)) } else { None } });
         }
     }
@@ -603,23 +642,30 @@ pub extern "C" fn search() {
     for y in 0..24 { b[y] = io[y] as u32; }
     let piece = |v: i32| if (0..7).contains(&v) { Some(v as usize) } else { None };
     let next: Vec<usize> = (0..io[26].clamp(0, 5) as usize).filter_map(|k| piece(io[27 + k])).collect();
-    let mut w = [0.0f32; 40];
+    let mut w = [0.0f32; 48];
     for k in 0..10 { w[k] = io[39 + k] as f32 / 1000.0; }
     for k in 0..3 { w[10 + k] = io[61 + k] as f32 / 1000.0; }
     for k in 0..11 { w[13 + k] = io[148 + k] as f32 / 1000.0; } // 学習する倍率
-    for k in 0..16 { w[24 + k] = io[160 + k] as f32 / 1000.0; } // 追加の評価項目
+    for k in 0..16 { w[24 + k] = io[160 + k] as f32 / 1000.0; }
+    for k in 0..8 { w[40 + k] = io[176 + k] as f32 / 1000.0; } // 追加の評価項目
     let dig = io[83] >= 2;
     let mut h: Cells = [(0, 0); 4];
     for k in 0..4 { h[k] = (io[64 + k * 2], io[65 + k * 2]); }
     let hint = if io[72] != 0 { Some(h) } else { None };
     let pats = (0..io[99].clamp(0, 48) as usize).map(|k| io[100 + k]).collect();
-    let c = Ctx { style: io[98], pats, room: io[82] != 0, hint, dig, bag: io[60], push: io[36] as f32, wait: io[37] != 0, ren: io[38], w };
-    let start = Node { score: 0.0, rew: 0.0, b, cur: piece(io[24]), hold: piece(io[25]), i: 0, b2b: io[32] != 0, ren: io[33], first: None, second: None };
+    let garbage = io[83].clamp(0, 20) as usize;
+    let mut hole = None;
+    if garbage > 0 {
+        let e = FULL ^ b[24 - garbage];
+        if e.count_ones() == 1 { hole = Some(e.trailing_zeros() as usize); }
+    }
+    let c = Ctx { garbage, hole, kill: io[84] != 0, style: io[98], pats, room: io[82] != 0, hint, dig, bag: io[60], push: io[36] as f32, wait: io[37] != 0, ren: io[38], w };
+    let start = Node { score: 0.0, rew: 0.0, b, cur: piece(io[24]), hold: piece(io[25]), i: 0, b2b: io[32] != 0, ren: io[33], sent: 0, first: None, second: None };
     match think(start, &next, io[34].max(1) as usize, io[35].max(1) as usize, &c) {
         Some(((m, used), follow)) => {
             io[81] = follow.is_some() as i32;
             if let Some(f) = follow { for k in 0..4 { io[73 + k * 2] = f[k].0; io[74 + k * 2] = f[k].1; } }
-            io[50] = 1; io[51] = used as i32; io[52] = m.tspin as i32;
+            io[50] = 1; io[51] = used as i32; io[52] = (m.tspin || m.mini) as i32;
             for k in 0..4 { io[53 + k * 2] = m.cells[k].0; io[54 + k * 2] = m.cells[k].1; }
         }
         None => io[50] = 0,
