@@ -112,6 +112,16 @@ const holeCount=b=>{let above=0,n=0;for(const r of b){let v=above&~r&1023;while(
 function patternScore(atks,before,after){
  const atk=atks.reduce((s,a)=>s+a,0),bad=Math.max(0,holeCount(after)-holeCount(before));
  return Math.max(1,Math.round((atk*10-bad*15)/atks.length))}
+// ドネイトの自己学習: 縦穴を塞いだ手から数手以内にT-Spinが撃てて、縦穴が戻ったら「成功」
+function wellTop(b){let col=0,n=0;for(const r of b){const e=1023&~r,ready=e&&!(e&(e-1));if(!n){if(ready){col=e;n=1}}else if(ready&&e==col)n++;else break}return [col,n]}
+function donationStep(st,before,cells,after,lines,tspin){
+ if(st.don&&--st.don.ttl<0)st.don=null;
+ const [col,n]=wellTop(before);
+ if(!lines&&n>=2&&cells.some(([x])=>col>>x&1))st.don={b:after.slice(),x:Math.min(...cells.map(c=>c[0])),ttl:6};
+ else if(st.don&&tspin&&lines>=2&&wellTop(after)[1]>=2){const d=st.don,keys=[];st.don=null;
+  for(let x=Math.max(0,d.x-3);x<=Math.min(6,d.x);x++){const k=patternKey(d.b,x);if(k)keys.push(k)}return keys}
+ return null}
+const DT_SHAPE={name:'DT砲',rows:['..##......','...#######','##.#######','#..#######','##.#######','#.########'].map(s=>[...s].reduce((v,c,x)=>c=='#'?v|1<<x:v,0))};
 const VARIANTS=[];
 for(const name in BOOKS)for(const d of BOOKS[name])for(const m of [false,true]){const v=parse(d,m);if(v)VARIANTS.push({name,...v})}
 const full=(b,[x,y])=>b[y]>>x&1;
@@ -255,7 +265,7 @@ function shapeBuild(b,cur,held,next,shapes){
  for(const s of shapes)for(const flip of [false,true]){
   const t=s.rows.map(r=>flip?[...Array(10).keys()].reduce((v,x)=>v|(r>>x&1)<<(9-x),0):r);
   while(t.length&&!t[0])t.shift();
-  for(let dy=0;dy<=12;dy++){ // 今の積みの上のどの高さにも合わせる
+  for(let dy=0;dy<=6;dy++){ // 盤面の下のほうに合わせる
    const y0=24-t.length-dy;if(y0<2)break;
    // 平らな土台の列は、描いた高さより上に3段まではみ出してよい(T-Spinの穴の列は除く)
    const free=Array(24).fill(0),hs=[];
@@ -277,7 +287,7 @@ function shapeBuild(b,cur,held,next,shapes){
      for(const [p,nh,ni,used] of ch)for(const m of spots(b,p)){
       const inside=m.cells.filter(([x,y])=>g[y]>>x&1).length;
       if(inside<2||!m.cells.every(([x,y])=>g[y]>>x&1||free[y]>>x&1))continue;
-      const [nb,lines]=aLock(b,m.cells);if(lines)continue;
+      const [nb,lines]=aLock(b,m.cells);if(lines||holeCount(nb)>holeCount(b)+2)continue;
       const ng=g.slice();for(const [x,y] of m.cells)ng[y]&=~(1<<x);
       if(m.cells.some(([x,y])=>y<23&&ng[y+1]>>x&1))continue; // 下に埋める予定の穴を残さない
       const sub=dfs(nb,ng,next[ni],nh,ni+1),n=sub.n+inside/4-(p=='T'?0.3:0); // TはT-Spin用に温存
