@@ -1,8 +1,8 @@
 // AIを別スレッドで動かすので、画面が固まらない
-importScripts('ai.js?v=46');
+importScripts('ai.js?v=49');
 const PIECES='IJLOSTZ';
 const LEVEL={25:[1,4,0.25],50:[2,6,0.08],75:[6,8,0],100:[6,18,0]};
-const ready=fetch('ai.wasm?v=46').then(r=>r.arrayBuffer()).then(b=>WebAssembly.instantiate(b)).then(r=>r.instance.exports);
+const ready=fetch('ai.wasm?v=49').then(r=>r.arrayBuffer()).then(b=>WebAssembly.instantiate(b)).then(r=>r.instance.exports);
 let PAT=[]; // 対戦から見つけた地形
 function setIO(io,d,depth,width){
  const id=p=>p?PIECES.indexOf(p):-1;
@@ -51,6 +51,7 @@ function oppAttack(o){let best=0;
   for(const m2 of places(nb,o.next[p==o.cur?0:1]||o.cur,false)){const [b2,n2]=aLock(nb,m2.cells);v=Math.max(v,a+attack(n2,false,bb,rn,b2)[0])}
   best=Math.max(best,v)}}
  return best}
+const plans={}; // 前の手で読んだ続き
 onmessage=async e=>{
  try{
   if(e.data.patterns)PAT=e.data.patterns;
@@ -86,10 +87,10 @@ onmessage=async e=>{
    if(t){mv={cells:t.m.cells,hold:d.cur!='T',tspin:true,key:t.m.key,prev:t.m.prev};note=d.td&&d.early?'開幕TDを発火します':'T-Spinを発火します'}}
   // 開幕TDは組むのを優先し、あと4ミノ以内で確実に取れる簡単なパフェだけ調べる
   const after=d.td&&d.early&&d.cleared;
-  const easy=d.style==3||!d.td||after||d.rows.reduce((n,r)=>{while(r){r&=r-1;n++}return n},0)>=24;
+  const easy=d.burst||d.style==3||!d.td||after||d.rows.reduce((n,r)=>{while(r){r&=r-1;n++}return n},0)>=24;
   const empty=!d.rows.some(r=>r);
   if(!mv&&d.dpcMode){mv=book(d.rows,d.cur,d.hold,d.next,'dpc');if(mv)name=mv.name} // 8段パフェ後はDPC
-  if(!mv&&easy&&!d.ctx.ren&&!(d.dpcMode&&empty)&&(d.style==3||d.td||d.opening||lv>=75&&!d.ctx.wait)){const r=pcSolve(d.rows,d.cur,d.hold,d.next,d.opening||after||d.style==3,d.bag,d.style==3?(empty?1:3):after?(d.pending?5:3):1);
+  if(!mv&&easy&&!d.ctx.ren&&!(d.dpcMode&&empty)&&(d.style==3||d.td||d.opening||lv>=75&&!d.ctx.wait)){const r=pcSolve(d.rows,d.cur,d.hold,d.next,d.opening||after||d.style==3||d.burst,d.bag,d.style==3?(empty?1:3):d.burst&&!d.opening&&!after?6:after?(d.pending?5:3):1);
    if(r){const m=places(d.rows,r.hold?(d.hold||d.next[0]):d.cur,true).find(m=>sig(m.cells)==sig(r.cells));
     if(m){mv={cells:r.cells,hold:r.hold,tspin:false,key:m.key,prev:m.prev};name='pc'}}}
   if(!mv&&!d.dpcMode&&lv>=50&&!d.ctx.ren&&(!d.ctx.wait||d.pending==0)){mv=book(d.rows,d.cur,d.hold,d.next,d.book);if(mv)name=mv.name}
@@ -99,8 +100,12 @@ onmessage=async e=>{
   // 自分で描いたテンプレ (お邪魔が来ていないときに組む)
   if(!mv&&lv>=50&&!d.ctx.ren&&!d.pending&&d.shapes&&d.shapes.length){mv=shapeBuild(d.rows,d.cur,d.hold,d.next,d.shapes);if(mv)name='mine'}
   d.ctx.room=d.pending==0&&height(d.rows)<=14&&(!d.opp||d.simple||oppAttack(d.opp)<4);
+  // 限界受け: せり上がった後の高さが13段未満なら受けて構え、14段以上か相手が12段以上なら撃ち切る
+  if(d.simple){d.ctx.garbage=d.garbage||0;const after=height(d.rows)+(d.pending||0),oh=d.opp?height(d.opp.rows):0;
+   d.ctx.fire=after>=14||oh>=12;d.ctx.wait=!d.ctx.fire&&d.pending>0&&after<13;
+   if(d.ctx.fire)note=oh>=12?'相手のピンチ: 一斉に撃ちます':'限界が近いので撃ち返します';else if(d.ctx.wait)note='受けて構えています'}
   // かんたん評価: 画面で測って調整した打ち方 (75%は4手、100%は5手読む)
-  if(!mv&&d.simple&&!d.ctx.ren&&lv>=75){mv=simpleThink(d.rows,d.cur,d.hold,d.next,d.b2b,d.ren,d.ctx,lv>=100?5:4,8)}
+  if(!mv&&d.simple&&!d.ctx.ren&&lv>=75){mv=simpleThink(d.rows,d.cur,d.hold,d.next,d.b2b,d.ren,d.ctx,lv>=100?5:4,8,SW,plans[d.who]);plans[d.who]=mv&&mv.plan}
   if(!mv){
    const io=new Int32Array(wasm.memory.buffer,wasm.io_ptr(),192);
    setIO(io,lv>=75?d:{...d,bag:''},depth,width);
