@@ -121,7 +121,7 @@ function donationStep(st,before,cells,after,lines,tspin){
  else if(st.don&&tspin&&lines>=2&&wellTop(after)[1]>=2){const d=st.don,keys=[];st.don=null;
   for(let x=Math.max(0,d.x-3);x<=Math.min(6,d.x);x++){const k=patternKey(d.b,x);if(k)keys.push(k)}return keys}
  return null}
-const DT_SHAPE={name:'DT砲',rows:['..##......','...#######','##.#######','#..#######','##.#######','#.########'].map(s=>[...s].reduce((v,c,x)=>c=='#'?v|1<<x:v,0))};
+const DT_SHAPE={name:'DT砲',min:12,rows:['..##......','...#######','##.#######','#..#######','##.#######','#.########'].map(s=>[...s].reduce((v,c,x)=>c=='#'?v|1<<x:v,0))};
 const VARIANTS=[];
 for(const name in BOOKS)for(const d of BOOKS[name])for(const m of [false,true]){const v=parse(d,m);if(v)VARIANTS.push({name,...v})}
 const full=(b,[x,y])=>b[y]>>x&1;
@@ -277,7 +277,7 @@ function shapeBuild(b,cur,held,next,shapes){
    if(t.some((r,i)=>b[y0+i]&~r&~free[y0+i]))continue; // 空けておくマスが埋まっていたら使わない
    const goal=Array(24).fill(0);t.forEach((r,i)=>goal[y0+i]=r&~b[y0+i]);
    const left=goal.reduce((n,r)=>n+bits(r),0);if(left<4)continue;
-   const done=t.reduce((n,r)=>n+bits(r),0)-left;
+   const done=t.reduce((n,r)=>n+bits(r),0)-left;if(done<(s.min||0))continue;
    let nodes=0;const memo=new Map();
    const dfs=(b,g,c,h,i)=>{
     const key=b.join()+c+h+i;if(memo.has(key))return memo.get(key);
@@ -297,3 +297,40 @@ function shapeBuild(b,cur,held,next,shapes){
    if(r.move&&r.n>=need){const score=r.n*4+done-dy*0.1;if(!best||score>best.score)best={score,move:r.move}}
   }}
  return best&&best.move}
+
+// ===== かんたん評価: 少ない基準で、きれいに積んで大きく撃つ =====
+const SW={holes:8,cover:1.5,bump:0.7,height:0.05,top:3,trans:0.4,well:3,slot:6,wells:3,b2b:8};
+const bitCount=v=>{let c=0;while(v){v&=v-1;c++}return c};
+function simpleShape(b,w){
+ const h=[0,0,0,0,0,0,0,0,0,0];let holes=0,cover=0;
+ for(let x=0;x<10;x++){let d=0;for(let y=0;y<24;y++){if(b[y]>>x&1){if(!h[x])h[x]=24-y;d++}else if(h[x]){holes++;cover+=Math.min(d,6)}}}
+ const [col,ready]=wellTop(b),wx=ready?31-Math.clz32(col):h.indexOf(Math.min(...h));
+ let bump=0,prev=-1,wells=0,extra=0,mx=0,sum=0,trans=0;
+ for(let x=0;x<10;x++){mx=Math.max(mx,h[x]);sum+=h[x];if(x!=wx){if(prev>=0)bump+=Math.abs(h[x]-prev);prev=h[x];
+   const dep=Math.min(x?h[x-1]:99,x<9?h[x+1]:99)-h[x];if(dep>=3){extra++;wells+=(extra==1?0.6:2)+(dep>5?dep-4:0)}}}
+ for(let y=24-mx;y<24;y++){const v=(b[y]<<1)|1|2048;trans+=bitCount((v^(v>>1))&2047)-2}
+ return -w.holes*holes-w.cover*cover-w.bump*bump-w.height*sum-w.top*Math.max(0,mx-10)**1.6-w.trans*trans+w.well*Math.min(ready,4)-w.wells*wells}
+function simpleThink(board,cur,held,next,b2b,ren,ctx,depth=5,width=10,w=SW){
+ let beam=[{b:board,c:cur,h:held,i:0,bb:b2b,rn:ren,rew:0,first:null}],best=null;
+ const cache=new Map(),spots=(b,p)=>{const k=b.join()+p;let r=cache.get(k);if(!r){r=places(b,p,true);cache.set(k,r)}return r};
+ for(let d=0;d<depth;d++){const out=[],seen=new Map();
+  for(const n of beam){if(!n.c)continue;
+   let holes=0,above=0,mx=0;for(let y=0;y<24;y++){const r=n.b[y];if(r&&!mx)mx=24-y;holes+=bitCount(above&~r&1023);above|=r}
+   const pinch=mx>=10||holes>=2,ch=[[n.c,n.h,n.i,false]];
+   if(n.h)ch.push([n.h,n.c,n.i,true]);else if(n.i<next.length)ch.push([next[n.i],n.c,n.i+1,true]);
+   for(const [p,nh,ni,used] of ch)for(const m of spots(n.b,p)){
+    if(m.cells.every(c=>c[1]<4))continue;
+    const [nb,l]=aLock(n.b,m.cells),[a,bb,rn]=attack(l,m.tspin,n.bb,n.rn,nb);
+    let r=a*3;
+    if(l){if(m.tspin)r+=l>=2?l*5:pinch?1:-5;else if(l==4)r+=8;else if(!pinch)r-=7;
+      if(n.bb&&!bb)r-=pinch?2:12;
+      if(pinch)r+=l*4}
+    if(p=='T'&&!(m.tspin&&l))r-=pinch?2:6;
+    if(!n.first&&ctx){if(ctx.wait&&!pinch&&l)r-=20;r+=a*(ctx.push||0)}
+    const slot=tslot(nb),full=slot.v>=11;
+    const hasT=nh=='T'||next.slice(ni,ni+4).includes('T');
+    const score=n.rew+r+simpleShape(full?slot.b:nb,w)+(full?w.slot*(hasT?1.5:1):slot.v*0.3)+(bb?w.b2b:0)+(nh=='T'?3:0)+(nh=='I'?2:0);
+    const node={b:nb,c:next[ni],h:nh,i:ni+1,bb,rn,rew:n.rew+r,score,first:n.first||{cells:m.cells,hold:used,tspin:m.tspin,key:m.key,prev:m.prev}};
+    const k=nb.join()+nh+ni+bb;const old=seen.get(k);if(old===undefined){seen.set(k,out.length);out.push(node)}else if(out[old].score<score)out[old]=node}}
+  if(!out.length)break;out.sort((x,y)=>y.score-x.score);beam=out.slice(0,width);best=beam[0].first}
+ return best}
