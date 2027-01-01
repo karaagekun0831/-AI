@@ -299,23 +299,35 @@ function shapeBuild(b,cur,held,next,shapes){
  return best&&best.move}
 
 // ===== かんたん評価: 少ない基準で、きれいに積んで大きく撃つ =====
-const SW={holes:8,cover:1.5,bump:0.7,height:0.05,top:3,trans:0.4,well:3,slot:6,wells:3,b2b:8};
+const SW={holes:8,cover:1.5,bump:0.7,height:0.05,top:3,trans:0.4,well:3,slot:6,wells:3,b2b:8,newHole:60,sq:0.25,fix:1.5,match:6};
 const bitCount=v=>{let c=0;while(v){v&=v-1;c++}return c};
 function simpleShape(b,w){
  const h=[0,0,0,0,0,0,0,0,0,0];let holes=0,cover=0;
  for(let x=0;x<10;x++){let d=0;for(let y=0;y<24;y++){if(b[y]>>x&1){if(!h[x])h[x]=24-y;d++}else if(h[x]){holes++;cover+=Math.min(d,6)}}}
  const [col,ready]=wellTop(b),wx=ready?31-Math.clz32(col):h.indexOf(Math.min(...h));
  let bump=0,prev=-1,wells=0,extra=0,mx=0,sum=0,trans=0;
- for(let x=0;x<10;x++){mx=Math.max(mx,h[x]);sum+=h[x];if(x!=wx){if(prev>=0)bump+=Math.abs(h[x]-prev);prev=h[x];
+ for(let x=0;x<10;x++){mx=Math.max(mx,h[x]);sum+=h[x];if(x!=wx){if(prev>=0)bump+=(h[x]-prev)*(h[x]-prev);prev=h[x];
    const dep=Math.min(x?h[x-1]:99,x<9?h[x+1]:99)-h[x];if(dep>=3){extra++;wells+=(extra==1?0.6:2)+(dep>5?dep-4:0)}}}
  for(let y=24-mx;y<24;y++){const v=(b[y]<<1)|1|2048;trans+=bitCount((v^(v>>1))&2047)-2}
- return -w.holes*holes-w.cover*cover-w.bump*bump-w.height*sum-w.top*Math.max(0,mx-10)**1.6-w.trans*trans+w.well*Math.min(ready,4)-w.wells*wells}
-function simpleThink(board,cur,held,next,b2b,ren,ctx,depth=5,width=10,w=SW){
- let beam=[{b:board,c:cur,h:held,i:0,bb:b2b,rn:ren,rew:0,first:null}],best=null;
+ return -w.holes*holes-w.cover*cover-w.sq*bump-w.height*sum-w.top*Math.max(0,mx-10)**1.6-w.trans*trans+w.well*Math.min(ready,4)-w.wells*wells+(ready&&(wx==2||wx==7)?w.fix:0)}
+function tCutout(b,spots){
+ const d=tslot(b);if(d.v>=11)return {b:d.b,v:1}; // TSD
+ // TSTの形(空きが1・2・1マスで同じ列)があるときだけ、回し入れを実際に調べる
+ let like=false;for(let y=2;y<22&&!like;y++){const e=1023&~b[y],f=1023&~b[y+1],g=1023&~b[y+2];
+  like=e&&!(e&(e-1))&&g==e&&(f&e)&&bitCount(f)==2&&!!(f&(e<<1|e>>1))}
+ if(like)for(const m of spots(b,'T'))if(m.tspin){const [a,l]=aLock(b,m.cells);if(l==3&&holeCount(a)==0)return {b:a,v:1.3}} // TST
+ return {b,v:d.v/22}}
+// 穴の数と、穴の上に乗っているブロックの数
+function dirt(b){let holes=0,cover=0;for(let x=0;x<10;x++){let d=0;for(let y=0;y<24;y++){if(b[y]>>x&1)d++;else if(d){holes++;cover+=Math.min(d,6)}}}return [holes,cover]}
+function simpleThink(board,cur,held,next,b2b,ren,ctx,depth=5,width=10,w=SW,plan=null){
+ let beam=[{b:board,c:cur,h:held,i:0,bb:b2b,rn:ren,rew:0,first:null,path:[]}],best=null,line=[];
  const cache=new Map(),spots=(b,p)=>{const k=b.join()+p;let r=cache.get(k);if(!r){r=places(b,p,true);cache.set(k,r)}return r};
  for(let d=0;d<depth;d++){const out=[],seen=new Map();
   for(const n of beam){if(!n.c)continue;
    let holes=0,above=0,mx=0;for(let y=0;y<24;y++){const r=n.b[y];if(r&&!mx)mx=24-y;holes+=bitCount(above&~r&1023);above|=r}
+   const base=dirt(tCutout(n.b,spots).b);
+   // 4: お邪魔の穴の列 (井戸と同じなら、まとめて4列消しを狙う)
+   let g=0;while(g<20&&ctx&&g<(ctx.garbage||0))g++;const e=g?1023&~n.b[24-g]:0,gh=e&&!(e&(e-1))?e:0;
    const pinch=mx>=10||holes>=2,ch=[[n.c,n.h,n.i,false]];
    if(n.h)ch.push([n.h,n.c,n.i,true]);else if(n.i<next.length)ch.push([next[n.i],n.c,n.i+1,true]);
    for(const [p,nh,ni,used] of ch)for(const m of spots(n.b,p)){
@@ -326,11 +338,18 @@ function simpleThink(board,cur,held,next,b2b,ren,ctx,depth=5,width=10,w=SW){
       if(n.bb&&!bb)r-=pinch?2:12;
       if(pinch)r+=l*4}
     if(p=='T'&&!(m.tspin&&l))r-=pinch?2:6;
-    if(!n.first&&ctx){if(ctx.wait&&!pinch&&l)r-=20;r+=a*(ctx.push||0)}
-    const slot=tslot(nb),full=slot.v>=11;
+    const slot=tCutout(nb,spots),full=slot.v>=1,now=dirt(slot.b);
+    r-=w.newHole*Math.max(0,now[0]-base[0])+w.newHole*0.25*Math.max(0,now[1]-base[1]);
+    let match=0;if(gh){const [col,ready]=wellTop(nb);if(col==gh&&ready>=2){match=w.match;if(l&&l<4&&!m.tspin&&!pinch)r-=8}}
+    if(ctx){if(ctx.wait&&d<2&&l&&nb.some(v=>v))r-=30; // 安全なうちは相殺せず受けて構える (パフェは撃つ)
+      if(ctx.fire){r+=a*6+(l?3:0);if(n.bb&&!bb)r+=8} // 限界か相手のピンチ: 溜めた火力を一気に撃つ
+      else if(!n.first)r+=a*(ctx.push||0)}
     const hasT=nh=='T'||next.slice(ni,ni+4).includes('T');
-    const score=n.rew+r+simpleShape(full?slot.b:nb,w)+(full?w.slot*(hasT?1.5:1):slot.v*0.3)+(bb?w.b2b:0)+(nh=='T'?3:0)+(nh=='I'?2:0);
-    const node={b:nb,c:next[ni],h:nh,i:ni+1,bb,rn,rew:n.rew+r,score,first:n.first||{cells:m.cells,hold:used,tspin:m.tspin,key:m.key,prev:m.prev}};
+    const score=n.rew+r+simpleShape(full?slot.b:nb,w)+(full?w.slot*slot.v*(hasT?1.5:1):slot.v*w.slot)+(bb?w.b2b:0)+(nh=='T'?3:0)+(nh=='I'?2:0)+match;
+    const node={b:nb,c:next[ni],h:nh,i:ni+1,bb,rn,rew:n.rew+r,score,first:n.first||{cells:m.cells,hold:used,tspin:m.tspin,key:m.key,prev:m.prev},path:n.path.concat(sig(m.cells))};
     const k=nb.join()+nh+ni+bb;const old=seen.get(k);if(old===undefined){seen.set(k,out.length);out.push(node)}else if(out[old].score<score)out[old]=node}}
-  if(!out.length)break;out.sort((x,y)=>y.score-x.score);beam=out.slice(0,width);best=beam[0].first}
+  if(!out.length)break;out.sort((x,y)=>y.score-x.score);beam=out.slice(0,width);
+  if(plan){const keep=out.find((o,k)=>k>=width&&o.path.every((v,j)=>v==plan[j]));if(keep)beam.push(keep)}
+  best=beam[0].first;line=beam[0].path}
+ if(best)best.plan=line.slice(1)
  return best}
