@@ -142,8 +142,8 @@ fn shape_score(b: &Board, w: &[f32; 48]) -> f32 {
         trans += ((v ^ (v >> 1)) & 2047).count_ones();
     }
     let (ho, cov) = holes(b);
-    w[0] * (h.iter().sum::<i32>() as f32 * 0.1 + h.iter().map(|&v| (v - 13).max(0)).sum::<i32>() as f32 * 3.0) + w[1] * ho + w[2] * cov + w[3] * bump as f32
-        + w[4] * ((mx - 13).max(0).pow(2) * 4) as f32 + w[5] * trans as f32
+    w[0] * (h.iter().sum::<i32>() as f32 * 0.1 + h.iter().map(|&v| (v - 10).max(0)).sum::<i32>() as f32 * 3.0) + w[1].min(-4.0) * 1.4 * ho + w[2].min(-0.6) * 2.0 * cov + w[3].min(-0.4) * 1.4 * bump as f32
+        + w[4].min(-0.3) * ((mx - 11).max(0).pow(2) * 4) as f32 + w[5] * trans as f32
 }
 
 /// T-Spinの形を探し、(点数, 撃った後の盤面) を返す
@@ -331,7 +331,7 @@ fn stack_bonus(b: &Board, w: &[f32; 48]) -> f32 {
     let mut score = 0.0f32; let _ = w;
     if ready > 0 {
         let well = col.trailing_zeros() as usize;
-        score += ready.min(8) as f32 * 1.5;
+        score += ready.min(4) as f32 * 1.5;
         let avg = |s: &[i32]| if s.is_empty() { None } else { Some(s.iter().sum::<i32>() as f32 / s.len() as f32) };
         if let (Some(l), Some(r)) = (avg(&h[..well]), avg(&h[well + 1..])) { score -= (l - r).abs() * 0.8; }
     } else {
@@ -380,7 +380,7 @@ fn move_features(before: &Board, nb: &Board, m: &Place, p: usize, lines: i32, at
     let skim = lines == 1 && !m.tspin && !m.mini;
     let efficiency = if lines > 0 { (atk - lines) as f32 } else { 0.0 };
     let waste_i = p == 0 && lines < 4 && well_info(before).1 >= 4;
-    [pc as i32 as f32, soft as i32 as f32, skim as i32 as f32, efficiency, (ren.max(0) * ren.max(0)) as f32 * 0.5, waste_i as i32 as f32]
+    [pc as i32 as f32, soft as i32 as f32, skim as i32 as f32, efficiency, ren.max(0) as f32, waste_i as i32 as f32]
 }
 /// 盤面の形の評価 (w[24]〜w[33])
 fn board_features(b: &Board, hold: Option<usize>) -> [f32; 10] {
@@ -440,7 +440,9 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
     let mut choices = vec![(cur, n.hold, n.i, false)];
     if let Some(h) = n.hold { choices.push((h, Some(cur), n.i, true)); }
     else if n.i < next.len() { choices.push((next[n.i], Some(cur), n.i + 1, true)); }
-    let base_holes = holes(&tslot(&n.b).1).0; // T-Spin用の屋根は穴に数えない
+    let base_holes = holes(&tslot(&n.b).1).0;
+    // ピンチ: 9段以上、または穴が2個以上
+    let pinch = base_holes >= 2.0 || n.b.iter().filter(|&&r| r != 0).count() >= 9; // T-Spin用の屋根は穴に数えない
     for (p, hold, i, used) in choices {
         for m in places(&n.b, p) {
             if m.cells.iter().all(|q| q.1 < 4) { continue; }
@@ -452,7 +454,7 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
                 rew += w[6] * af * 0.8 + if l == 4 { 4.0 * w[13] } else { 0.0 };
                 let low = nb.iter().filter(|&&r| r != 0).count() < 13;
                 let safe = nb.iter().filter(|&&r| r != 0).count() < 9;
-                if l >= 1 && l <= 3 && !m.tspin && !m.mini && low && (!c.dig || safe) && c.style != 3 { rew -= 20.0 * w[14].max(1.0); }
+                if l >= 1 && l <= 3 && !m.tspin && !m.mini && low && (!c.dig || safe) && c.style != 3 { rew -= 20.0 * w[14].max(1.0) * if pinch { 0.1 } else { 1.0 }; }
                 // 空けている縦穴を、消さずに塞ぐ置き方は地形が悪くなる
                 let (col, ready) = well_info(&n.b);
                 // ドネイト: Tがすぐ来て(ホールドか次の2個)TSDが撃てるなら、縦穴を塞いでもよい
@@ -472,11 +474,11 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
             }
             if c.ren == 0 && !c.dig && l > 0 { rew -= (holes(&nb).0 - holes(&n.b).0).max(0.0) * 5.0; }
             if c.ren == 0 && !c.dig && m.tspin && l == 1 { rew -= if c.room { 18.0 } else { 4.0 }; }
-            if c.ren == 0 && c.style != 3 && l > 0 && n.b2b && !b2b && nb.iter().filter(|&&r| r != 0).count() < 16 { rew -= w[18].max(1.0) * if c.dig { 20.0 } else { 48.0 }; }
+            if c.ren == 0 && c.style != 3 && l > 0 && n.b2b && !b2b && nb.iter().filter(|&&r| r != 0).count() < 16 { rew -= w[18].max(1.0) * if pinch { 8.0 } else if c.dig { 20.0 } else { 48.0 }; }
             if c.ren == 0 && !c.dig && l >= 1 && l <= 3 && !m.tspin && nb.iter().any(|&r| r != 0)
                 && n.b.iter().filter(|&&r| r != 0).count() < 13 {
                 let better = well(&nb) > well(&n.b) || (tslot(&nb).0 >= 11.0 && tslot(&n.b).0 < 11.0);
-                if !better && c.style != 3 && !m.mini { rew -= 8.0; }
+                if !better && !pinch && c.style != 3 && !m.mini { rew -= 8.0; }
             }
             // 穴を増やす置き方は、ほかの何より重く減点する
             let (tv, after_t) = tslot(&nb);
@@ -503,7 +505,7 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
                 if c.kill { rew += af * w[44]; } // 相手が窒息間近なら押し切る
                 // テトリスできるのに小さく消さない
                 let tall = n.b.iter().filter(|&&r| r != 0).count() >= 17;
-                if !tall && (p == 0 || n.hold == Some(0)) && l >= 1 && l <= 3 && !m.tspin && !m.mini && well_info(&n.b).1 >= 4 { rew -= w[46].max(10.0); }
+                if !tall && !pinch && (p == 0 || n.hold == Some(0)) && l >= 1 && l <= 3 && !m.tspin && !m.mini && well_info(&n.b).1 >= 4 { rew -= w[46].max(10.0); }
                 // Tの温存: T-Spinの形があるのに平積みに使わない
                 if p == T && !(m.tspin && l > 0) && !(m.mini && l > 0) && tslot(&n.b).0 >= 4.0 { rew -= 6.0; }
                 if l == 4 { rew += w[46].max(10.0) * 0.3; }
@@ -515,7 +517,7 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
             // 連鎖の発動中は、消せる手があるかぎり消し続ける
             if c.ren == 2 { rew += if l > 0 { 100.0 - (l - 1) as f32 * 45.0 } else { -300.0 }; } // 1段ずつ消して長くつなぐ
             if n.first.is_none() {
-                if c.wait && c.ren == 0 && l > 0 { rew -= 25.0; } // 相殺外し: 今は消さない
+                if c.wait && !pinch && c.ren == 0 && l > 0 { rew -= 25.0; } // 相殺外し: 今は消さない
                 if c.hint == Some(m.cells) { rew += 2.0; }
                 rew += af * c.push;
             }
@@ -573,6 +575,14 @@ fn expand(n: &Node, next: &[usize], c: &Ctx, out: &mut Vec<Node>) {
             let sent = n.sent + a;
             let score = if c.ren > 0 { score } else {
                 let mut x = 0.0f32;
+                // きれいな地形で、すぐ撃てる構えを高く評価する
+                let (tv, clean) = tslot(&nb);
+                if holes(&clean).0 == 0.0 {
+                    x += 4.0;
+                    if well_info(&nb).1 >= 4 { x += 6.0; }
+                    if tv >= 11.0 { x += 6.0; }
+                    if hold == Some(T) || hold == Some(0) { x += 3.0; }
+                }
                 if sent >= 4 { x += w[40] * (sent * sent).min(400) as f32; } // スパイク
                 if let Some(hc) = c.hole { // お邪魔の穴まで直通
                     let top = (0..24usize).find(|&y| nb[y] >> hc & 1 == 1).unwrap_or(24);
