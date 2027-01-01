@@ -19,7 +19,7 @@ button,select{font-size:1rem;padding:6px 16px}
 <label>AI 1の開幕（観戦用） <select id="tpl1"><option value="auto">TD</option><option value="pc">パフェ</option><option value="ren">中開けREN</option><option value="none">何もなし</option></select></label>
 <button id="train">AIを学習させる</button> <button id="reset">重みだけ忘れる（3秒長押し）</button></p>
 <details><summary>操作の設定（キーコン）</summary><p id="keys"></p><p><label>横移動が連続するまで(ms) <input id="das" type="number" min="0" style="width:5em"></label> <label>連続の間隔(ms) <input id="arr" type="number" min="5" style="width:5em"></label> <label>ソフトドロップの間隔(ms) <input id="sd" type="number" min="5" style="width:5em"></label></p></details>
-<p><button id="bench">強さを測る</button> <label><input type="checkbox" id="online" checked>対戦中も学習</label> <label><input type="checkbox" id="dt" checked>中盤でDT砲を組む</label> <label><input type="checkbox" id="renrise" checked>REN中もお邪魔がせり上がる</label></p>
+<p><button id="bench">強さを測る</button> <label><input type="checkbox" id="online">対戦中も学習</label> <label><input type="checkbox" id="simple" checked>かんたん評価（おすすめ）</label> <label><input type="checkbox" id="dt" checked>中盤でDT砲を組む</label> <label><input type="checkbox" id="renrise" checked>REN中もお邪魔がせり上がる</label></p>
 <p><label>RENを組む最低数 <select id="minren"><option>5</option><option>6</option><option selected>7</option><option>8</option><option>10</option></select></label></p>
 <p><label>曲を追加 <input type="file" id="songs" accept="audio/*" multiple></label> <button id="skip">次の曲</button> <label>音量 <input type="range" id="vol" min="0" max="100" value="40"></label> <span id="song"></span></p>
 <p id="fire"></p>
@@ -37,8 +37,8 @@ button,select{font-size:1rem;padding:6px 16px}
 <main><div><h2 id="name0">あなた</h2><canvas id="c0" width="400" height="550"></canvas></div>
 <div><h2>AI</h2><canvas id="c1" width="400" height="550"></canvas></div></main>
 <p id="pad"><button data-k="c">ホールド</button><button data-k="z">左回転</button><button data-k="arrowup">右回転</button><br><button data-k="arrowleft">←</button><button data-k="arrowdown">↓</button><button data-k="arrowright">→</button><button data-k=" ">落とす</button></p>
-<p style="opacity:.6">バージョン 45</p>
-<script src="ai.js?v=45"></script>
+<p style="opacity:.6">バージョン 47</p>
+<script src="ai.js?v=47"></script>
 <script>
 let P=[],running=false,game=0,watching=false;
 
@@ -80,11 +80,11 @@ function lock(g,cells,p,ts,mini){
   let a=(ts?n*2:[0,0,1,2,4][n])+(hard&&g.b2b?1:0)+[0,0,1,1,2,2,3,3,4,4,4,5][Math.min(g.ren,11)];
   if(g.b.every(r=>r.every(c=>!c)))a=10;
   const label=g.b.every(r=>r.every(c=>!c))?'ALL CLEAR':(ts||mini?'T-SPIN '+(mini?'MINI ':''):'')+['','SINGLE','DOUBLE','TRIPLE','TETRIS'][n];
-  g.atk=(g.atk||0)+a;g.lines=(g.lines||0)+n;g.b2bn=hard?(g.b2bn||0)+1:0;g.ah[g.ah.length-1]=a;if(ts&&n>=2)discover(g,cells);g.fx={t:performance.now(),rows:gone,label,a,sub:[hard&&g.b2b?'B2B':'',g.ren?g.ren+' REN':''].join(' ')};
+  g.atk=(g.atk||0)+a;if(a>=6)g.burstAt=g.drawn;g.lines=(g.lines||0)+n;g.b2bn=hard?(g.b2bn||0)+1:0;g.ah[g.ah.length-1]=a;if(ts&&n>=2)discover(g,cells);g.fx={t:performance.now(),rows:gone,label,a,sub:[hard&&g.b2b?'B2B':'',g.ren?g.ren+' REN':''].join(' ')};
   g.dpc=label=='ALL CLEAR';if(g.dpc){g.pcs=(g.pcs||0)+1;g.dpcMode=g.type!='pc'&&(g.pcs==2||g.drawn>=19&&g.drawn<=24)}else if(g.drawn>(g.dpcStart||0)+14)g.dpcMode=false;if(g.dpc)g.dpcStart=g.drawn;if(g.dpc){g.opening=true;g.plan=null}g.b2b=hard;const cut=Math.min(a,g.pending);g.pending-=cut;g.sent+=a-cut;let rest_=a-cut;for(const x of P[1-P.indexOf(g)].queue){const c=Math.min(rest_,x.n);x.n-=c;rest_-=c}if(rest_>0)g.queue.push({n:rest_,at:g.stun})}
  else g.ren=-1;
- if(!n||renrise.checked){const hole=Math.random()*10|0;
-  for(;g.pending;g.pending--){g.b.shift();g.b.push(Array.from({length:10},(_,x)=>x==hole?'':'G'))}}
+ if(!n||renrise.checked){let hole=Math.random()*10|0;
+  for(;g.pending;g.pending--){g.b.shift();g.b.push(Array.from({length:10},(_,x)=>x==hole?'':'G'));if(Math.random()<0.3)hole=(hole+1+(Math.random()*9|0))%10}}
  {const won=donationStep(g,g.hist[g.hist.length-1],cells,rows(g),n,!!ts);
   if(won&&won.length){for(const k of won)patterns[k]=Math.max(patterns[k]||0,60);g.donated=(g.donated||0)+1;savePat();log.textContent=`ドネイトが成功した形を覚えました（${g.donated}回目）`}}
  if(!n&&cells.every(c=>c[1]<4))return over(g,'赤い線より上にミノを置いた');
@@ -117,7 +117,7 @@ const show=()=>P.forEach(draw);
 const nap=ms=>new Promise(r=>setTimeout(r,ms));
 let paused=false;const stunned=g=>performance.now()<(g.stun||0);
 async function sleep(ms){await nap(ms);while(running&&paused)await nap(50)}
-const worker=new Worker('worker.js?v=45'),waits={};let seq=0;
+const worker=new Worker('worker.js?v=47'),waits={};let seq=0;
 worker.onmessage=e=>{waits[e.data.id](e.data);delete waits[e.data.id]};
 worker.onerror=e=>{running=false;msg.textContent='AIの起動に失敗しました: '+e.message};
 const ask=d=>new Promise(r=>{d.id=++seq;waits[d.id]=r;worker.postMessage(d)});
@@ -129,11 +129,12 @@ async function aiTurn(id,idx){
  while(running&&id==game){const g=P[idx],you=P[1-idx];
   if(paused){await nap(30);continue}
   const danger=height(you)>=12;
-  const risk=threat(you),ctx={wait:!danger&&g.pending>0&&height(g)+g.pending<=16, push:danger?3:g.pending>4?2:0};
+  const risk=threat(you),ctx={wait:!danger&&(g.pending>0&&height(g)+g.pending<=16||risk>=4&&height(g)<=8), push:danger?3:g.pending>4?2:0};
   const q=g.q.slice(0,5);
-  const oppCells=you.b.flat().filter(c=>c).length;
-  if(!g.plan&&!g.opening&&g.drawn>70&&g.ren<0&&g.pending==0&&risk<4&&height(g)<=5&&oppCells%2==1&&centerCells(g)<=4&&+level.value>=75){
-   g.plan='build';g.holeBase=holesIn(rows(g));log.textContent='長引いたので、中開けで攻めます'}
+  const oppCells=you.b.flat().filter(c=>c).length,myCells=g.b.flat().filter(c=>c).length;
+  const justPC=g.pcs>0&&myCells==0;
+  if(!g.plan&&g.drawn>14&&g.ren<0&&g.pending==0&&risk<4&&height(g)<=3&&(justPC||myCells%2==1)&&oppCells%2==1&&centerCells(g)<=4&&+level.value>=75){
+   g.plan='build';g.opening=false;g.holeBase=holesIn(rows(g));log.textContent='相手がパフェを取れないので、中開けを組みます'}
   if(g.plan=='build'&&holesIn(rows(g))>(g.holeBase||0)+2)g.plan=readyRows(rows(g))>=4?'fire':null; /* 汚くなったらやめる */
   if(g.plan=='fire'&&g.ren>=0)g.fired=true;
   if(+level.value>=75&&g.ren<0&&!g.opening&&g.type!='none'&&!g.dpc){ /* 連鎖プランを立てる */
@@ -147,7 +148,7 @@ async function aiTurn(id,idx){
   if(g.opening&&(height(g)>4||g.pending>0||(g.dpc&&height(g)==0)))g.opening=false;
   const k=(g.drawn+5)%7,seen=[g.last,...q].slice(6-k),bag=[...'IJLOSTZ'].filter(p=>!seen.includes(p)).join('');
   if(g.opening&&g.pending>0)g.opening=false;
-  const res=await ask({b2bn:g.b2bn||0,shapes:dt.checked&&g.drawn>20?[...shapes,DT_SHAPE]:shapes,style:g.style,dpcMode:!!g.dpcMode,patterns:topPatterns(),who:idx,garbage:g.b.filter(r=>r.includes('G')).length,pending:g.pending+you.queue.reduce((a,x)=>a+x.n,0),opp:{rows:rows(you),cur:you.m.p,hold:you.hold,next:you.q.slice(0,5),b2b:you.b2b,ren:you.ren},bag,rows:rows(g),cur:g.m.p,hold:g.hold,next:q,b2b:g.b2b,ren:g.ren,weights,ctx,level:level.value,opening:g.opening,td:g.type=='auto',early:g.drawn<=45,cleared:!!g.cleared&&g.drawn<=35,
+  const res=await ask({burst:g.burstAt!=null&&g.drawn-g.burstAt<8,simple:simple.checked,b2bn:g.b2bn||0,shapes:dt.checked&&g.drawn>20?[...shapes,DT_SHAPE]:shapes,style:g.style,dpcMode:!!g.dpcMode,patterns:topPatterns(),who:idx,garbage:g.b.filter(r=>r.includes('G')).length,pending:g.pending+you.queue.reduce((a,x)=>a+x.n,0),opp:{rows:rows(you),cur:you.m.p,hold:you.hold,next:you.q.slice(0,5),b2b:you.b2b,ren:you.ren},bag,rows:rows(g),cur:g.m.p,hold:g.hold,next:q,b2b:g.b2b,ren:g.ren,weights,ctx,level:level.value,opening:g.opening,td:g.type=='auto',early:g.drawn<=45,cleared:!!g.cleared&&g.drawn<=35,
    book:g.drawn>16&&g.type!='none'?'mid':g.type=='none'?'none':['pc','ren'].includes(g.type)?'none':g.type});
   if(!running||id!=game)return;
   if(res.error){running=false;msg.textContent='AIを読み込めません: '+res.error;return}
@@ -237,7 +238,7 @@ let ga={pop:[],gen:1,games:0,adopted:0};try{const v=JSON.parse(localStorage.getI
 const gauss=()=>Math.sqrt(-2*Math.log(1-Math.random()))*Math.cos(6.283*Math.random());
 const mutate=(w,rate,size)=>w.map((v,k)=>{if(Math.random()<rate)v+=gauss()*size*(Math.abs(DEFAULT[k])*0.3+0.1);return k>=40?Math.max(0,v):k>=13&&k<24?Math.max(0,Math.min(4,v)):v});
 async function learn(size,id){
- const pool=Array.from({length:size},()=>new Worker('worker.js?v=45'));
+ const pool=Array.from({length:size},()=>new Worker('worker.js?v=47'));
  const active=()=>id==training&&(running||train.dataset.on);
  const began=performance.now(),before=ga.games; // 速さを測る
  const play=async(jobs,done)=>{let next=0;const out=Array(jobs.length);
@@ -271,7 +272,7 @@ function showLimit(){const h=ga.hist||[];if(h.length<4){limit.textContent='';ret
  limit.textContent=recent<=before*1.02?`限界が近いようです。クロードにこれを伝えてください →「世代${h[h.length-1].gen}、直近3回の測定が伸びていません。これまで最高${before.toFixed(3)}、直近${recent.toFixed(3)}」`:''}
 async function checkLimit(w){let seed=1;const rnd=()=>(seed=seed*48271%2147483647)/2147483647,q=[];
  while(q.length<620){const bag=[...'IJLOSTZ'];while(bag.length)q.push(bag.splice(rnd()*bag.length|0,1)[0])}
- const r=await new Promise((ok,ng)=>{w.onmessage=e=>{if(e.data.error)ng(e.data.error);else if(!('progress' in e.data))ok(e.data)};w.onerror=ng;w.postMessage({type:'bench',weights,q,patterns:topPatterns()})});
+ const r=await new Promise((ok,ng)=>{w.onmessage=e=>{if(e.data.error)ng(e.data.error);else if(!('progress' in e.data))ok(e.data)};w.onerror=ng;w.postMessage({type:'bench',weights,q,patterns:topPatterns(),simple:simple.checked})});
  /* 点数 = 1ミノあたりの火力 × 生き残った割合 */
  ga.hist=(ga.hist||[]).concat({gen:ga.gen-1,score:r.atk/(r.n||1)*(r.n/300)}).slice(-30);
  try{localStorage.setItem('ga',JSON.stringify(ga))}catch(e){}showLimit()}
@@ -280,14 +281,14 @@ train.onclick=()=>{train.blur();if(train.dataset.on){stopTraining();return}
  running=false;msg.textContent='学習中（対戦は止めています）';train.dataset.on='1';train.textContent='学習を止める';
  learn(Math.max(1,Math.min(16,(navigator.hardwareConcurrency||4)-1)),++training)};
 bench.onclick=()=>{bench.blur();if(running){stats.textContent='先に「対戦をやめる」を押してください';return}
- bench.disabled=true;stats.textContent='測定中… 0/300手';const w=new Worker('worker.js?v=45');
+ bench.disabled=true;stats.textContent='測定中… 0/300手';const w=new Worker('worker.js?v=47');
  let seed=1;const rnd=()=>(seed=seed*48271%2147483647)/2147483647,q=[];
  while(q.length<620){const bag=[...'IJLOSTZ'];while(bag.length)q.push(bag.splice(rnd()*bag.length|0,1)[0])}
  const end=t=>{stats.textContent=t;msg.textContent=t;w.terminate();bench.disabled=false};
  w.onmessage=e=>{const r=e.data;if(r.error)return end('測定できません: '+r.error);if('progress' in r){stats.textContent=`測定中… ${r.progress}/300手`;return}
   end(`測定: ${r.n}/300手生存　火力 ${r.atk}　1ミノあたり ${(r.atk/(r.n||1)).toFixed(3)}　APL ${(r.atk/(r.lines||1)).toFixed(2)}`+(r.miss?`　※AIの探索が手を返さなかった回数 ${r.miss}`:''))};
  w.onerror=e=>end('測定できません: '+e.message);
- w.postMessage({type:'bench',weights,q,patterns:topPatterns()})};
+ w.postMessage({type:'bench',weights,q,patterns:topPatterns(),simple:simple.checked})};
 const doReset=()=>{stopTraining();weights=[...DEFAULT];try{localStorage.removeItem('weights');localStorage.removeItem('ga');ga={pop:[],gen:1,games:0,adopted:0}}catch(e){}log.textContent='最初の強さに戻しました'};
 const PAD={c:'hold',z:'ccw',arrowup:'cw',arrowleft:'left',arrowdown:'soft',arrowright:'right',' ':'hard'};
 function longPress(btn,need,fn){let t=null;const label=()=>btn.textContent;let old;
