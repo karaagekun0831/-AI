@@ -1,8 +1,8 @@
 // AIを別スレッドで動かすので、画面が固まらない
-importScripts('ai.js?v=44');
+importScripts('ai.js?v=45');
 const PIECES='IJLOSTZ';
-const LEVEL={25:[1,4,0.25],50:[2,6,0.08],75:[6,11,0],100:[6,22,0]};
-const ready=fetch('ai.wasm?v=44').then(r=>r.arrayBuffer()).then(b=>WebAssembly.instantiate(b)).then(r=>r.instance.exports);
+const LEVEL={25:[1,4,0.25],50:[2,6,0.08],75:[6,8,0],100:[6,18,0]};
+const ready=fetch('ai.wasm?v=45').then(r=>r.arrayBuffer()).then(b=>WebAssembly.instantiate(b)).then(r=>r.instance.exports);
 let PAT=[]; // 対戦から見つけた地形
 function setIO(io,d,depth,width){
  const id=p=>p?PIECES.indexOf(p):-1;
@@ -117,6 +117,6 @@ onmessage=async e=>{
    if(m)mv={cells:m.cells,hold:false,tspin:m.tspin,key:m.key,prev:m.prev}}
   let path=[];
   if(mv)for(let k=mv.key;mv.prev.has(k);k=mv.prev.get(k)[0])path.unshift(mv.prev.get(k)[1]);
-  postMessage({id:d.id,name,note,mv:mv&&{cells:mv.cells,hold:mv.hold,spin:!!mv.tspin,path}});
+  postMessage({id:d.id,name,note,mv:mv&&{cells:mv.cells,hold:mv.hold,spin:!!mv.tspin&&aLock(d.rows,mv.cells)[1]>0,path}});
  }catch(err){postMessage({id:e.data.id,error:String(err)})}
 };
