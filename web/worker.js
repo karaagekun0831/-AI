@@ -1,8 +1,8 @@
 // AIを別スレッドで動かすので、画面が固まらない
-importScripts('ai.js?v=45');
+importScripts('ai.js?v=46');
 const PIECES='IJLOSTZ';
 const LEVEL={25:[1,4,0.25],50:[2,6,0.08],75:[6,8,0],100:[6,18,0]};
-const ready=fetch('ai.wasm?v=45').then(r=>r.arrayBuffer()).then(b=>WebAssembly.instantiate(b)).then(r=>r.instance.exports);
+const ready=fetch('ai.wasm?v=46').then(r=>r.arrayBuffer()).then(b=>WebAssembly.instantiate(b)).then(r=>r.instance.exports);
 let PAT=[]; // 対戦から見つけた地形
 function setIO(io,d,depth,width){
  const id=p=>p?PIECES.indexOf(p):-1;
@@ -59,7 +59,9 @@ onmessage=async e=>{
    postMessage({id:e.data.id,score:p.atk*0.6-(alive?0:40),win:0,found:{}});return}
   if(e.data.type=='train'){const w=await ready;postMessage({id:e.data.id,...playVs(w,e.data.weights,e.data.opp,e.data.q)});return}
   if(e.data.type=='bench'){const w=await ready,p=newPlayer(e.data.weights,e.data.q);let alive=true;
-   while(alive&&p.n<300){alive=step(w,p,4,8);if(p.n%5==0)postMessage({progress:p.n});if(alive&&p.n%14==0){const g=1023^(1<<(p.n/14%10));p.b=p.b.slice(2).concat([g,g])}}
+   while(e.data.simple&&alive&&p.n<300){const cur=p.q[p.i++],m=simpleThink(p.b,cur,p.hold,p.q.slice(p.i,p.i+5),p.b2b,p.ren,null,5,8);
+    if(!m){alive=false;break}if(m.hold){if(!p.hold)p.i++;p.hold=cur}let n,a;[p.b,n]=aLock(p.b,m.cells);[a,p.b2b,p.ren]=attack(n,m.tspin,p.b2b,p.ren,p.b);p.atk+=a;p.lines=(p.lines||0)+n;p.n++;if(p.n%5==0)postMessage({progress:p.n})}
+   while(!e.data.simple&&alive&&p.n<300){alive=step(w,p,4,8);if(p.n%5==0)postMessage({progress:p.n});if(alive&&p.n%14==0){const g=1023^(1<<(p.n/14%10));p.b=p.b.slice(2).concat([g,g])}}
    postMessage({id:e.data.id,atk:p.atk,n:p.n,lines:p.lines||0,miss:p.miss||0});return}
   const d=e.data,wasm=await ready,lv=+d.level;
   let [depth,width,miss]=LEVEL[lv];
@@ -69,7 +71,7 @@ onmessage=async e=>{
   if(lv>=75&&d.garbage>=2)width*=2;
   let mv=null,name=null,note='';
   const height=r=>{const y=r.findIndex(v=>v);return y<0?0:24-y};
-  if(lv>=75&&d.opp){ // 相手を読む
+  if(lv>=75&&d.opp&&!d.simple){ // 相手を読む
    const inc=oppAttack(d.opp),me=height(d.rows);
    if(rustPC(wasm,d.opp)){d.ctx.push=8;d.ctx.wait=false;note='相手のパフェを邪魔します'}
    else if(me+d.pending+inc>=17){d.ctx.wait=false;d.ctx.push=4;note='危険なので相殺します'}
@@ -96,7 +98,9 @@ onmessage=async e=>{
    if(height(d.opp.rows)>=12||bad>=4){d.ctx.wait=false;d.ctx.push=8;d.ctx.kill=true;note='相手が苦しいので一気に撃ちます'}}
   // 自分で描いたテンプレ (お邪魔が来ていないときに組む)
   if(!mv&&lv>=50&&!d.ctx.ren&&!d.pending&&d.shapes&&d.shapes.length){mv=shapeBuild(d.rows,d.cur,d.hold,d.next,d.shapes);if(mv)name='mine'}
-  d.ctx.room=d.pending==0&&height(d.rows)<=14&&(!d.opp||oppAttack(d.opp)<4);
+  d.ctx.room=d.pending==0&&height(d.rows)<=14&&(!d.opp||d.simple||oppAttack(d.opp)<4);
+  // かんたん評価: 画面で測って調整した打ち方 (75%は4手、100%は5手読む)
+  if(!mv&&d.simple&&!d.ctx.ren&&lv>=75){mv=simpleThink(d.rows,d.cur,d.hold,d.next,d.b2b,d.ren,d.ctx,lv>=100?5:4,8)}
   if(!mv){
    const io=new Int32Array(wasm.memory.buffer,wasm.io_ptr(),192);
    setIO(io,lv>=75?d:{...d,bag:''},depth,width);
