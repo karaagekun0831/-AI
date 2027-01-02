@@ -287,7 +287,7 @@ function shapeBuild(b,cur,held,next,shapes){
      for(const [p,nh,ni,used] of ch)for(const m of spots(b,p)){
       const inside=m.cells.filter(([x,y])=>g[y]>>x&1).length;
       if(inside<2||!m.cells.every(([x,y])=>g[y]>>x&1||free[y]>>x&1))continue;
-      const [nb,lines]=aLock(b,m.cells);if(lines||holeCount(nb)>holeCount(b)+2)continue;
+      const [nb,lines]=aLock(b,m.cells);if(lines||holeCount(nb)>holeCount(b))continue;
       const ng=g.slice();for(const [x,y] of m.cells)ng[y]&=~(1<<x);
       if(m.cells.some(([x,y])=>y<23&&ng[y+1]>>x&1))continue; // 下に埋める予定の穴を残さない
       const sub=dfs(nb,ng,next[ni],nh,ni+1),n=sub.n+inside/4-(p=='T'?0.3:0); // TはT-Spin用に温存
@@ -298,58 +298,117 @@ function shapeBuild(b,cur,held,next,shapes){
   }}
  return best&&best.move}
 
-// ===== かんたん評価: 少ない基準で、きれいに積んで大きく撃つ =====
-const SW={holes:8,cover:1.5,bump:0.7,height:0.05,top:3,trans:0.4,well:3,slot:6,wells:3,b2b:8,newHole:60,sq:0.25,fix:1.5,match:6};
+// ===== かんたん評価 (主エンジン): 5モード + 事後精算つき先読み =====
+// 学習対象: 穴,覆い,段差2乗,高さ,積み過ぎ,井戸,TSD形,余分な井戸,B2B,市松,左右差,新しい穴,境界A,境界B
+const SK=['holes','cover','sq','height','top','well','slot','wells','b2b','parity','balance','newHole','A','B'];
+const SDEF=[12,1.5,0.25,0.15,6,3,6,3,12,0.3,0.5,45,7,9];
+function sgClamp(v){return v.map((x,k)=>k==12?Math.max(6,Math.min(9,x)):k==13?Math.max(8,Math.min(11,x)):Math.max(0,Math.min(SDEF[k]*4+1,x)))}
+function swOf(v){const o={};sgClamp(v&&v.length==SDEF.length?v:SDEF).forEach((x,k)=>o[SK[k]]=x);return o}
 const bitCount=v=>{let c=0;while(v){v&=v-1;c++}return c};
-function simpleShape(b,w){
- const h=[0,0,0,0,0,0,0,0,0,0];let holes=0,cover=0;
- for(let x=0;x<10;x++){let d=0;for(let y=0;y<24;y++){if(b[y]>>x&1){if(!h[x])h[x]=24-y;d++}else if(h[x]){holes++;cover+=Math.min(d,6)}}}
- const [col,ready]=wellTop(b),wx=ready?31-Math.clz32(col):h.indexOf(Math.min(...h));
- let bump=0,prev=-1,wells=0,extra=0,mx=0,sum=0,trans=0;
- for(let x=0;x<10;x++){mx=Math.max(mx,h[x]);sum+=h[x];if(x!=wx){if(prev>=0)bump+=(h[x]-prev)*(h[x]-prev);prev=h[x];
+const heightsOf=b=>{const h=[0,0,0,0,0,0,0,0,0,0];let seen=0;for(let y=0;y<24&&seen!=1023;y++){let v=b[y]&~seen;seen|=b[y];for(let x=0;v;x++,v>>=1)if(v&1)h[x]=24-y}return h};
+const maxH=b=>{const y=b.findIndex(r=>r);return y<0?0:24-y};
+function dirt(b){let holes=0,cover=0;for(let x=0;x<10;x++){let d=0;for(let y=0;y<24;y++){if(b[y]>>x&1)d++;else if(d){holes++;cover+=d}}}return [holes,cover]}
+// TST判定は封印。消した後に穴が残らないTSDの形だけを切り出す
+function tCutout(b){const d=tslot(b);return d.v>=11&&holeCount(d.b)<=holeCount(b)?{b:d.b,v:1}:{b,v:Math.min(d.v,8)/22}}
+function simpleShape(b,w,f){
+ const h=heightsOf(b),[holes,cover]=dirt(b),[col,ready]=wellTop(b),wx=ready?31-Math.clz32(col):h.indexOf(Math.min(...h));
+ let sq=0,prev=-1,extra=0,wells=0,mx=0,sum=0,parity=0;
+ for(let x=0;x<10;x++){mx=Math.max(mx,h[x]);sum+=h[x];if(x!=wx){if(prev>=0)sq+=(h[x]-prev)**2;prev=h[x];
    const dep=Math.min(x?h[x-1]:99,x<9?h[x+1]:99)-h[x];if(dep>=3){extra++;wells+=(extra==1?0.6:2)+(dep>5?dep-4:0)}}}
- for(let y=24-mx;y<24;y++){const v=(b[y]<<1)|1|2048;trans+=bitCount((v^(v>>1))&2047)-2}
- return -w.holes*holes-w.cover*cover-w.sq*bump-w.height*sum-w.top*Math.max(0,mx-10)**1.6-w.trans*trans+w.well*Math.min(ready,4)-w.wells*wells+(ready&&(wx==2||wx==7)?w.fix:0)}
-function tCutout(b,spots){
- const d=tslot(b);if(d.v>=11)return {b:d.b,v:1}; // TSD
- // TSTの形(空きが1・2・1マスで同じ列)があるときだけ、回し入れを実際に調べる
- let like=false;for(let y=2;y<22&&!like;y++){const e=1023&~b[y],f=1023&~b[y+1],g=1023&~b[y+2];
-  like=e&&!(e&(e-1))&&g==e&&(f&e)&&bitCount(f)==2&&!!(f&(e<<1|e>>1))}
- if(like)for(const m of spots(b,'T'))if(m.tspin){const [a,l]=aLock(b,m.cells);if(l==3&&holeCount(a)==0)return {b:a,v:1.3}} // TST
- return {b,v:d.v/22}}
-// 穴の数と、穴の上に乗っているブロックの数
-function dirt(b){let holes=0,cover=0;for(let x=0;x<10;x++){let d=0;for(let y=0;y<24;y++){if(b[y]>>x&1)d++;else if(d){holes++;cover+=Math.min(d,6)}}}return [holes,cover]}
-function simpleThink(board,cur,held,next,b2b,ren,ctx,depth=5,width=10,w=SW,plan=null){
- let beam=[{b:board,c:cur,h:held,i:0,bb:b2b,rn:ren,rew:0,first:null,path:[]}],best=null,line=[];
+ for(let y=24-mx;y<24;y++){const v=b[y];parity+=bitCount(v&(y&1?0x155:0x2aa))-bitCount(v&(y&1?0x2aa:0x155))}
+ const avg=a=>a.length?a.reduce((s,v)=>s+v,0)/a.length:null,l=avg(h.slice(0,wx)),r=avg(h.slice(wx+1));
+ const bal=(l===null||r===null?0:Math.abs(l-r))+(wx>0&&wx<9?Math.abs(h[wx-1]-h[wx+1])*0.5:0);
+ return -(w.holes*holes+w.cover*cover)*f-w.sq*sq-w.height*sum-w.top*Math.max(0,mx-10)**1.6+w.well*Math.min(ready,4)-w.wells*wells
+   -w.parity*Math.abs(parity)-w.balance*bal+(ready&&(wx==2||wx==7)?1.5:0)}
+// ctx: mode(atk|dig|stack|ren), garbage(段数), pats(成功したドネイトの形)
+function simpleThink(board,cur,held,next,b2b,ren,ctx,depth=6,width=20,w=swOf(),plan=null){
+ ctx=ctx||{};const mode=ctx.mode||'atk',root=dirt(tCutout(board).b)[0],g=ctx.garbage||0,e=g>0&&g<20?1023&~board[24-g]:0,gh=e&&!(e&(e-1))?e:0,gx=gh?31-Math.clz32(gh):-1;
  const cache=new Map(),spots=(b,p)=>{const k=b.join()+p;let r=cache.get(k);if(!r){r=places(b,p,true);cache.set(k,r)}return r};
- for(let d=0;d<depth;d++){const out=[],seen=new Map();
-  for(const n of beam){if(!n.c)continue;
-   let holes=0,above=0,mx=0;for(let y=0;y<24;y++){const r=n.b[y];if(r&&!mx)mx=24-y;holes+=bitCount(above&~r&1023);above|=r}
-   const base=dirt(tCutout(n.b,spots).b);
-   // 4: お邪魔の穴の列 (井戸と同じなら、まとめて4列消しを狙う)
-   let g=0;while(g<20&&ctx&&g<(ctx.garbage||0))g++;const e=g?1023&~n.b[24-g]:0,gh=e&&!(e&(e-1))?e:0;
-   const pinch=mx>=10||holes>=2,ch=[[n.c,n.h,n.i,false]];
+ let beam=[{b:board,c:cur,h:held,i:0,bb:b2b,rn:ren,rew:0,first:null,path:[]}],best=null,line=[];
+ for(let d=0;d<depth;d++){const out=[],seen=new Map(),f=d<depth-1?0.7:1; /* 途中の穴は軽く、最後に精算 */
+  for(const n of beam){if(!n.c)continue;const mx=maxH(n.b),pinch=mx>=10||mode=='dig',ch=[[n.c,n.h,n.i,false]];
    if(n.h)ch.push([n.h,n.c,n.i,true]);else if(n.i<next.length)ch.push([next[n.i],n.c,n.i+1,true]);
    for(const [p,nh,ni,used] of ch)for(const m of spots(n.b,p)){
     if(m.cells.every(c=>c[1]<4))continue;
-    const [nb,l]=aLock(n.b,m.cells),[a,bb,rn]=attack(l,m.tspin,n.bb,n.rn,nb);
-    let r=a*3;
-    if(l){if(m.tspin)r+=l>=2?l*5:pinch?1:-5;else if(l==4)r+=8;else if(!pinch)r-=7;
-      if(n.bb&&!bb)r-=pinch?2:12;
-      if(pinch)r+=l*4}
-    if(p=='T'&&!(m.tspin&&l))r-=pinch?2:6;
-    const slot=tCutout(nb,spots),full=slot.v>=1,now=dirt(slot.b);
-    r-=w.newHole*Math.max(0,now[0]-base[0])+w.newHole*0.25*Math.max(0,now[1]-base[1]);
-    let match=0;if(gh){const [col,ready]=wellTop(nb);if(col==gh&&ready>=2){match=w.match;if(l&&l<4&&!m.tspin&&!pinch)r-=8}}
-    if(ctx){if(ctx.wait&&d<2&&l&&nb.some(v=>v))r-=30; // 安全なうちは相殺せず受けて構える (パフェは撃つ)
-      if(ctx.fire){r+=a*6+(l?3:0);if(n.bb&&!bb)r+=8} // 限界か相手のピンチ: 溜めた火力を一気に撃つ
-      else if(!n.first)r+=a*(ctx.push||0)}
-    const hasT=nh=='T'||next.slice(ni,ni+4).includes('T');
-    const score=n.rew+r+simpleShape(full?slot.b:nb,w)+(full?w.slot*slot.v*(hasT?1.5:1):slot.v*w.slot)+(bb?w.b2b:0)+(nh=='T'?3:0)+(nh=='I'?2:0)+match;
-    const node={b:nb,c:next[ni],h:nh,i:ni+1,bb,rn,rew:n.rew+r,score,first:n.first||{cells:m.cells,hold:used,tspin:m.tspin,key:m.key,prev:m.prev},path:n.path.concat(sig(m.cells))};
-    const k=nb.join()+nh+ni+bb;const old=seen.get(k);if(old===undefined){seen.set(k,out.length);out.push(node)}else if(out[old].score<score)out[old]=node}}
+    const [nb,l]=aLock(n.b,m.cells),[a,bb,rn]=attack(l,m.tspin,n.bb,n.rn,nb),pc=l&&!nb.some(v=>v);
+    let r=a*3+(pc?40:0);
+    if(l){if(m.tspin)r+=l>=2?l*5:pinch?1:-5;else if(l==4)r+=8;else if(!pinch&&!pc&&rn<7)r-=7;
+      if(n.bb&&!bb&&mode!='dig')r-=12;
+      if(mode=='dig')r+=l*3;
+      if(mode=='stack'&&!pc)r-=a>=4?0:5}
+    if(mode=='ren')r+=l?100+a*3:-300;
+    if(p=='T'&&!(m.tspin&&l))r-=pinch?2:tslot(n.b).v>=3?14:6; // TSDの溝があるときはTを温存
+    if(used)r-=0.3;
+    if(gh){if(!l&&mx>7&&m.cells.some(([x,y])=>x==gx&&y<24-g))r-=mode=='dig'?60:4;
+      const [col,ready]=wellTop(nb);if(col==gh&&ready>=2){r+=1.5;if(l&&l<4&&!m.tspin&&mode!='dig')r-=8}}
+    const slot=tCutout(nb),full=slot.v>=1,now=dirt(slot.b)[0],bad=Math.max(0,now-root);
+    let score=n.rew+r+simpleShape(full?slot.b:nb,w,f)+(full?w.slot*(nh=='T'||next.slice(ni,ni+4).includes('T')?1.5:1):slot.v*w.slot)
+      +(bb?w.b2b:0)+(nh=='T'?3:0)+(nh=='I'?2:0)-w.newHole*bad*f;
+    if(mode=='stack')score+=wellTop(nb)[1]*2;
+    if(ctx.pats&&!bad)for(let x=0;x<7;x++){const k=patternKey(nb,x);if(k&&ctx.pats.has(k)){score+=4;break}}
+    const node={b:nb,c:next[ni],h:nh,i:ni+1,bb,rn,rew:n.rew+r,score,path:n.path.concat(sig(m.cells)),
+      first:n.first||{cells:m.cells,hold:used,tspin:m.tspin,lines:l,key:m.key,prev:m.prev}};
+    const k=nb.join()+nh+ni+bb+rn,o=seen.get(k);if(o===undefined){seen.set(k,out.length);out.push(node)}else if(out[o].score<score)out[o]=node}}
   if(!out.length)break;out.sort((x,y)=>y.score-x.score);beam=out.slice(0,width);
   if(plan){const keep=out.find((o,k)=>k>=width&&o.path.every((v,j)=>v==plan[j]));if(keep)beam.push(keep)}
   best=beam[0].first;line=beam[0].path}
- if(best)best.plan=line.slice(1)
- return best}
+ if(best)best.plan=line.slice(1);return best}
+// 見えているミノだけで確定するパフェ。消去回数が少なく、Oが残る手順を優先
+function pcBest(rows,cur,hold,next){
+ if(rows.slice(0,18).some(r=>r))return null;
+ const f=[0,1,2,3].map(y=>rows[23-y]),top=f.reduce((t,r,y)=>r?y+1:t,0),filled=f.reduce((n,r)=>n+bitCount(r),0),q=[cur,...next];
+ if(maxH(rows)>4)return null;
+ let best=null,nodes=0,found=0;const dead=new Set();
+ for(let H=Math.max(1,top);H<=4;H++){const need=(H*10-filled)/4;if(!Number.isInteger(need)||need<1||need>q.length)continue;
+  const dfs=(f,H,i,h,clears,first)=>{
+   if(H==0){found++;const s=-0.5*clears+(h=='O'?1.5:0);if(!best||s>best.s)best={s,first};return true}
+   if(++nodes>6000||found>=25)return false;const c=q[i];if(!c&&!h)return false;
+   const key=pcKey(f)*256+i*8+(h?PID[h]:7);if(dead.has(key))return false;
+   const ch=[];if(c)ch.push([c,h,i+1,false]);if(h){if(c&&h!=c)ch.push([h,c,i+1,true])}else if(q[i+1])ch.push([q[i+1],c,i+2,true]);
+   let any=false;
+   for(const [p,nh,j,used] of ch)for(const {mv} of pcReach(f,H,p)){const [g,n]=pcPlace(f,H,mv);if(n&&!pcOk(g,n))continue;
+     if(dfs(g,n,j,nh,clears+(n<H),first||{cells:mv.cells,hold:used}))any=true;if(found>=25)return true}
+   if(!any)dead.add(key);return any};
+  dfs(f,H,0,hold,0,null)}
+ return best&&best.first}
+// モードの司令塔。state は手番ごとに持ち回る
+function decide(d,state){
+ const w=swOf(d.sg),h=maxH(d.rows),oh=d.opp?maxH(d.opp.rows):0,after=h+(d.pending||0);
+ const ready=[d.cur,d.hold||d.next[0]].some(p=>p&&places(d.rows,p,true).some(m=>{const l=aLock(d.rows,m.cells)[1];return l==4||m.tspin&&l>=2}));
+ const clear=[d.cur,d.hold||d.next[0]].some(p=>p&&places(d.rows,p,false).some(m=>aLock(d.rows,m.cells)[1]>0));
+ if(h<=6)state.dig=false;
+ if((h>=w.B||after>=15)&&!ready)state.dig=true;
+ if(state.released&&h<=4)state.released=false;
+ if(oh>=10||h>=w.A){if(state.stack)state.released=true;state.stack=false}
+ else if(h<=6&&!d.pending&&!state.released)state.stack=true;
+ let mode=d.ren>=2&&clear?'ren':state.dig?'dig':null;
+ if(!mode){const n=d.rows.reduce((s,r)=>s+bitCount(r),0);
+  if(h<=6&&n%2==0&&n<=20&&n>0&&!holeCount(d.rows)){const m=pcBest(d.rows,d.cur,d.hold,d.next);if(m)return {mode:'pc',move:m}}
+  mode=state.stack?'stack':'atk'}
+ return {mode,w}}
+function withPath(rows,d,m){
+ const p=m.hold?(d.hold||d.next[0]):d.cur,same=places(rows,p,true).filter(v=>sig(v.cells)==sig(m.cells));
+ const v=same.find(v=>v.tspin==!!m.tspin)||same[0];if(!v)return null;
+ const path=[];for(let k=v.key;v.prev.has(k);k=v.prev.get(k)[0])path.unshift(v.prev.get(k)[1]);
+ return {cells:m.cells,hold:m.hold,path,spin:!!v.tspin&&aLock(rows,m.cells)[1]>0}}
+// 学習用の1人プレイ。APMは 置く時間+消去硬直+操作の無駄 で見積もる
+function soloGame(v,seed,pieces){
+ const w=swOf(v);let s=seed;const rnd=()=>(s=s*48271%2147483647)/2147483647;
+ const q=[];while(q.length<pieces+8){const bag=[...'IJLOSTZ'];while(bag.length)q.push(bag.splice(rnd()*bag.length|0,1)[0])}
+ let b=Array(24).fill(0),hold=null,i=0,bb=false,ren=-1,atk=0,time=0,n=0,dig=false,g=0;
+ for(;n<pieces;n++){const cur=q[i++],h=maxH(b);if(h<=6)dig=false;if(h>=w.B)dig=true;
+  const m=simpleThink(b,cur,hold,q.slice(i,i+5),bb,ren,{mode:dig?'dig':'atk',garbage:g},2,5,w);if(!m)break;
+  if(m.hold){if(!hold)i++;hold=cur;time+=0.03}const [nb,l]=aLock(b,m.cells);let a;[a,bb,ren]=attack(l,m.tspin,bb,ren,nb);b=nb;atk+=a;
+  time+=0.35+(l?[0,0.58,0.67,0.67,0.75][l]:0.12)+(m.tspin?0.1:0);
+  if(n%15==14){const e=1023^(1<<(rnd()*10|0));b=b.slice(2).concat([e,e]);g+=2}
+  if(g)g=b.filter(r=>bitCount(r)==9).length}
+ return {apm:atk*60/(time||1),alive:n/pieces}}
+// ドネイト特訓: 数手でTSDを決めて穴ゼロにできたら加点
+function donateTest(v){
+ const w=swOf(v),row=t=>[...t].reduce((a,c,x)=>c=='#'?a|1<<x:a,0);
+ const low=['#########.','#########.']; // テトリスの井戸の上に、TSDの溝がある盤面
+ const cases=[[['###...####','####.#####',...low],'LTIOS'],[['####...###','#####.####',...low],'JTIOS'],[['##...#####','###.######',...low],'LTOIJ']];
+ let ok=0;for(const [rows,seq] of cases){const q=[...seq];let b=Array(24).fill(0),hold=null,i=0;rows.forEach((r,k)=>b[24-rows.length+k]=row(r));
+  for(let t=0;t<5&&i<q.length;t++){const cur=q[i++],m=simpleThink(b,cur,hold,q.slice(i),false,-1,{},3,8,w);if(!m)break;
+   if(m.hold){if(!hold)i++;hold=cur}const [nb,l]=aLock(b,m.cells);b=nb;if(m.tspin&&l==2){if(!holeCount(b))ok++;break}}}
+ return ok}
