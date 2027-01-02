@@ -1,13 +1,13 @@
 // AIを別スレッドで動かすので、画面が固まらない
-importScripts('ai.js?v=50');
+importScripts('ai.js?v=52');
 const PIECES='IJLOSTZ';
 const LEVEL={25:[1,4,0.25],50:[2,6,0.08],75:[6,8,0],100:[6,18,0]};
-const ready=fetch('ai.wasm?v=50').then(r=>r.arrayBuffer()).then(b=>WebAssembly.instantiate(b)).then(r=>r.instance.exports);
+const ready=fetch('ai.wasm?v=52').then(r=>r.arrayBuffer()).then(b=>WebAssembly.instantiate(b)).then(r=>r.instance.exports);
 let PAT=[]; // 対戦から見つけた地形
 function setIO(io,d,depth,width){
  const id=p=>p?PIECES.indexOf(p):-1;
  io.fill(0);io.set(d.rows);io[98]=d.style||0;
- const pat=(d.patterns||PAT).slice(0,48);io[99]=pat.length;pat.forEach((k,i)=>io[100+i]=k);io[24]=id(d.cur);io[25]=id(d.hold);io[26]=d.next.length;d.next.forEach((p,i)=>io[27+i]=id(p));
+ const pat=(d.patterns||PAT).slice(0,48);io[99]=pat.length;pat.forEach((k,i)=>io[100+i]=k);io[24]=id(d.cur);io[25]=id(d.hold);io[26]=Math.min(5,d.next.length);d.next.slice(0,5).forEach((p,i)=>io[27+i]=id(p));
  io.set([d.b2b?1:0,d.ren,depth,width,d.ctx.push,d.ctx.wait?1:0,d.ctx.ren=='fire'?2:d.ctx.ren?1:0],32);
  d.weights.forEach((w,i)=>io[i<10?39+i:i<13?51+i:i<24?135+i:136+i]=Math.round(w*1000));
  io[84]=d.ctx.kill?1:0;io[85]=d.b2bn||0;io[83]=d.garbage||0;
@@ -60,11 +60,11 @@ function runSimple(d,lv){
  if(!m&&d.book&&d.book!='none'){const r=book(d.rows,d.cur,d.hold,d.next,d.book,false,true);if(r){m=r;name=r.name}}
  if(!m){const c=decide(d,st);mode=c.mode;
   if(c.move){m=c.move;name='pc'}
-  else{m=simpleThink(d.rows,d.cur,d.hold,d.next,d.b2b,d.ren,{mode:c.mode,garbage:d.garbage,pats:new Set(d.patterns||[])},lv>=100?6:5,lv>=100?20:16,c.w,st.plan);st.plan=m&&m.plan}}
+  else{m=simpleThink(d.rows,d.cur,d.hold,d.next,d.b2b,d.ren,{mode:c.mode,garbage:d.garbage,pats:new Set(d.patterns||[])},d.next.length>5?(lv>=100?9:7):(lv>=100?6:5),d.next.length>5?16:(lv>=100?24:18),c.w,st.plan);st.plan=m&&m.plan}}
  postMessage({id:d.id,name,mode,mv:m&&withPath(d.rows,d,m)})}
 onmessage=async e=>{
  try{
-  if(e.data.type=='sga'){const v=e.data.g,r=soloGame(v,e.data.seed,90);postMessage({id:e.data.id,score:r.apm*r.alive-(1-r.alive)*60+donateTest(v)*8,apm:r.apm});return}
+  if(e.data.type=='sga'){const v=e.data.g,r=soloGame(v,e.data.seed,90);postMessage({id:e.data.id,score:r.dead?-100+r.alive*20:r.apm+donateTest(v)*8,apm:r.apm});return}
   if(e.data.simple&&!e.data.type&&+e.data.level>=75&&!(e.data.ctx&&e.data.ctx.ren))return runSimple(e.data,+e.data.level);
   if(e.data.patterns)PAT=e.data.patterns;
   if(e.data.type=='solo'){const w=await ready,p=newPlayer(e.data.weights,e.data.q);let alive=true;
