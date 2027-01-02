@@ -302,7 +302,7 @@ function shapeBuild(b,cur,held,next,shapes){
 // 学習対象: 穴,覆い,段差2乗,高さ,積み過ぎ,井戸,TSD形,余分な井戸,B2B,市松,左右差,新しい穴,境界A,境界B
 const SK=['holes','cover','sq','height','top','well','slot','wells','b2b','parity','balance','newHole','A','B'];
 const SDEF=[12,1.5,0.25,0.15,6,3,6,3,12,0.3,0.5,45,7,9];
-function sgClamp(v){return v.map((x,k)=>k==12?Math.max(6,Math.min(9,x)):k==13?Math.max(8,Math.min(11,x)):Math.max(0,Math.min(SDEF[k]*4+1,x)))}
+function sgClamp(v){return v.map((x,k)=>k==12?Math.max(6,Math.min(9,x)):k==13?Math.max(8,Math.min(11,x)):Math.max(SDEF[k]*([0,1,11].includes(k)?1:0.6),Math.min(SDEF[k]*([0,1,11].includes(k)?2.5:1.6),x)))}
 function swOf(v){const o={};sgClamp(v&&v.length==SDEF.length?v:SDEF).forEach((x,k)=>o[SK[k]]=x);return o}
 const bitCount=v=>{let c=0;while(v){v&=v-1;c++}return c};
 const heightsOf=b=>{const h=[0,0,0,0,0,0,0,0,0,0];let seen=0;for(let y=0;y<24&&seen!=1023;y++){let v=b[y]&~seen;seen|=b[y];for(let x=0;v;x++,v>>=1)if(v&1)h[x]=24-y}return h};
@@ -332,6 +332,9 @@ function cave(h,wx){let good=0,deep=0;for(let x=0;x<=7;x++){if(wx>=x&&wx<=x+2)co
   if(d>=4)deep=Math.max(deep,d-3);else if(d>=2&&d<=3&&L<99&&R<99&&top-Math.min(h[x],h[x+1],h[x+2])<=1&&!good)good=x+1}return [good,deep]}
 // TST判定は封印。消した後に穴が残らないTSDの形だけを切り出す
 function tCutout(b){const d=tslot(b);return d.v>=11&&holeCount(d.b)<=holeCount(b)?{b:d.b,v:1}:{b,v:Math.min(d.v,8)/22}}
+// 低い列が2列以上並ぶと、その分だけ減点 (中央のSTMBケイブは除く)
+function trench(h,cv){const m=[...h].sort((a,b)=>a-b)[5];let pen=0,run=0,dep=0;
+ for(let x=0;x<=10;x++){if(x<10&&h[x]<=m-2&&!(cv&&x>=cv-1&&x<=cv+1)){run++;dep+=m-h[x]}else{if(run>=2)pen+=dep;run=0;dep=0}}return pen}
 function simpleShape(b,w,f,soonT){
  const h=heightsOf(b),[holes,cover]=dirt(b),[col,ready]=wellTop(b),wx=ready?31-Math.clz32(col):h.indexOf(Math.min(...h));
  let sq=0,prev=-1,extra=0,wells=0,mx=0,sum=0,parity=0;
@@ -342,14 +345,14 @@ function simpleShape(b,w,f,soonT){
  const avg=a=>a.length?a.reduce((s,v)=>s+v,0)/a.length:null,l=avg(h.slice(0,wx)),r=avg(h.slice(wx+1));
  const bal=(l===null||r===null?0:Math.abs(l-r))+(wx>0&&wx<9?Math.abs(h[wx-1]-h[wx+1])*0.5:0);
  return -(w.holes*holes+w.cover*cover)*f-w.sq*sq-w.height*sum-w.top*Math.max(0,mx-10)**1.6+w.well*Math.min(ready,4)-w.wells*wells
-   -w.parity*Math.abs(parity)-w.balance*bal+(ready&&(wx==2||wx==7)?1.5:0)+(use?5:0)-deep*8}
+   -w.parity*Math.abs(parity)-w.balance*bal+(ready&&(wx==2||wx==7)?1.5:0)+(use?5:0)-deep*8-trench(h,use?cv:0)*1.5}
 // ctx: mode(atk|dig|stack|ren), garbage(段数), pats(成功したドネイトの形)
 function simpleThink(board,cur,held,next,b2b,ren,ctx,depth=6,width=20,w=swOf(),plan=null){
  ctx=ctx||{};const mode=ctx.mode||'atk',root=dirt(tCutout(board).b)[0],g=ctx.garbage||0,e=g>0&&g<20?1023&~board[24-g]:0,gh=e&&!(e&(e-1))?e:0,gx=gh?31-Math.clz32(gh):-1;
  const cache=new Map(),spots=(b,p)=>{const k=b.join()+p;let r=cache.get(k);if(!r){r=fastPlaces(b,p);cache.set(k,r)}return r};
  let beam=[{b:board,c:cur,h:held,i:0,bb:b2b,rn:ren,rew:0,first:null,path:[]}],best=null,line=[];
  for(let d=0;d<depth;d++){const out=[],seen=new Map(),f=d<depth-1?0.7:1; /* 途中の穴は軽く、最後に精算 */
-  for(const n of beam){if(!n.c)continue;const mx=maxH(n.b),pinch=mx>=10||mode=='dig',ch=[[n.c,n.h,n.i,false]];
+  for(const n of beam){if(!n.c)continue;const mx=maxH(n.b),sat=tCutout(n.b).v>=1&&wellTop(n.b)[1]>=4,pinch=mx>=10||mode=='dig',ch=[[n.c,n.h,n.i,false]];
    if(n.h)ch.push([n.h,n.c,n.i,true]);else if(n.i<next.length)ch.push([next[n.i],n.c,n.i+1,true]);
    for(const [p,nh,ni,used] of ch)for(const m of spots(n.b,p)){
     if(m.cells.every(c=>c[1]<4))continue;
@@ -358,7 +361,9 @@ function simpleThink(board,cur,held,next,b2b,ren,ctx,depth=6,width=20,w=swOf(),p
     if(l){if(m.tspin){r+=l>=2?l*5*(mode=='atk'?1.25:1):pinch?1:-5;if(l>=2&&g&&mx<=8&&mode!='dig'&&m.cells.some(c=>c[1]>=24-g))r+=6}else if(l==4)r+=8;else if(!pinch&&!pc&&rn<7)r-=7;
       if(n.bb&&!bb&&mode!='dig')r-=12;
       if(mode=='dig')r+=l*3+a*5+(l&&rn>0?rn*6:0)+(a>=4?10:0);
-      if(mode=='stack'&&!pc)r-=a>=4?0:5}
+      if(mode=='stack'&&!pc&&!sat)r-=a>=4?0:5;
+      if(sat&&(l==4||m.tspin&&l>=2))r+=8}
+    if(ctx.fire)r+=a*3; // 予告が来たか相手が高い: 溜めた火力を続けて撃つ
     if(mode=='ren')r+=l?100+a*3:-300;
     if(p=='T'&&!(m.tspin&&l))r-=pinch?2:tslot(n.b).v>=3?14:6; // TSDの溝があるときはTを温存
     if(used)r-=0.3;
@@ -366,8 +371,8 @@ function simpleThink(board,cur,held,next,b2b,ren,ctx,depth=6,width=20,w=swOf(),p
     if(gh){if(!l&&mx>7&&m.cells.some(([x,y])=>x==gx&&y<24-g))r-=mode=='dig'?60:4;
       const [col,ready]=wellTop(nb);if(col==gh&&ready>=2){r+=1.5;if(l&&l<4&&!m.tspin&&mode!='dig')r-=8}}
     const slot=tCutout(nb),full=slot.v>=1,now=dirt(slot.b)[0],bad=Math.max(0,now-root);
-    let score=n.rew+r+simpleShape(full?slot.b:nb,w,f,nh=='T'||next.slice(ni,ni+5).includes('T'))+(full?w.slot*(nh=='T'||next.slice(ni,ni+4).includes('T')?1.5:1)*(mode=='atk'?1.25:1)+(g&&mx<=8&&mode!='dig'&&nb.slice(24-Math.min(g,8)).some((v,k,a)=>k&&(1023&~v)!=(1023&~a[k-1]))?1.5:0):slot.v*w.slot)
-      +(bb?w.b2b:0)+(nh=='T'?3:0)+(nh=='I'?2:0)-w.newHole*bad*f;
+    let score=n.rew+r+simpleShape(full?slot.b:nb,w,f,nh=='T'||next.slice(ni,ni+5).includes('T'))+(full?3+w.slot*(nh=='T'||next.slice(ni,ni+4).includes('T')?1.5:1)*(mode=='atk'?1.25:1)+(g&&mx<=8&&mode!='dig'&&nb.slice(24-Math.min(g,8)).some((v,k,a)=>k&&(1023&~v)!=(1023&~a[k-1]))?1.5:0):slot.v*w.slot)
+      +(bb?w.b2b:0)+(nh=='T'?3:0)+(nh=='I'?2:0)-w.newHole*bad*(d<depth-1?f:4);
     if(mode=='stack')score+=wellTop(nb)[1]*2;
     if(ctx.pats&&!bad)for(let x=0;x<7;x++){const k=patternKey(nb,x);if(k&&ctx.pats.has(k)){score+=4;break}}
     const node={b:nb,c:next[ni],h:nh,i:ni+1,bb,rn,rew:n.rew+r,score,path:n.path.concat(sig(m.cells)),
@@ -395,6 +400,22 @@ function pcBest(rows,cur,hold,next){
    if(!any)dead.add(key);return any};
   dfs(f,H,0,hold,0,null)}
  return best&&best.first}
+// 5~6段からのパフェ (NEXT12用、7手まで)。消したぶん残りの段が減る
+function pcDeep(rows,cur,hold,next){
+ const filled=rows.reduce((n,r)=>n+bitCount(r),0),q=[cur,...next],dead=new Set(),until=Date.now()+250;
+ const regions=(b,L)=>{const e=[];for(let y=24-L;y<24;y++)e.push(1023&~b[y]);
+  for(let y=0;y<L;y++)while(e[y]){const g=Array(L).fill(0);g[y]=e[y]&-e[y];
+   for(let grew=true;grew;){grew=false;for(let k=y;k<L;k++){const v=(g[k]|g[k]<<1|g[k]>>1|(k?g[k-1]:0)|(k<L-1?g[k+1]:0))&e[k];if(v!=g[k]){g[k]=v;grew=true}}}
+   let c=0;for(let k=y;k<L;k++){c+=bitCount(g[k]);e[k]&=~g[k]}if(c&3)return false}
+  return true};
+ const dfs=(b,L,i,h)=>{if(Date.now()>until)return null;const c=q[i];if(!c&&!h)return null;const key=b.slice(24-L).join()+i+h;if(dead.has(key))return null;
+  const ch=[];if(c)ch.push([c,h,i+1,false]);if(h){if(c&&h!=c)ch.push([h,c,i+1,true])}else if(q[i+1])ch.push([q[i+1],c,i+2,true]);
+  for(const [p,nh,j,used] of ch)for(const m of fastPlaces(b,p).sort((x,y)=>Math.max(...y.cells.map(c=>c[1]))-Math.max(...x.cells.map(c=>c[1])))){
+   if(m.cells.some(c=>c[1]<24-L))continue;const [nb,l]=aLock(b,m.cells);
+   if(l==L||regions(nb,L-l)&&dfs(nb,L-l,j,nh))return {cells:m.cells,hold:used}}
+  dead.add(key);return null};
+ for(let L=Math.max(1,maxH(rows));L<=6;L++){const need=(L*10-filled)/4;if(!Number.isInteger(need)||need<1||need>7||!regions(rows,L))continue;const r=dfs(rows,L,0,hold);if(r)return r}
+ return null}
 // モードの司令塔。state は手番ごとに持ち回る
 function decide(d,state){
  const w=swOf(d.sg),h=maxH(d.rows),oh=d.opp?maxH(d.opp.rows):0,after=h+(d.pending||0);
@@ -403,13 +424,14 @@ function decide(d,state){
  if(h<=6)state.dig=false;
  if((h>=w.B||after>=15)&&!ready)state.dig=true;
  if(state.released&&h<=4)state.released=false;
- if(oh>=10||h>=w.A){if(state.stack)state.released=true;state.stack=false}
+ if(oh>=10||h>=w.A||d.pending>0){if(state.stack)state.released=true;state.stack=false}
  else if(h<=6&&!d.pending&&!state.released)state.stack=true;
  let mode=d.ren>=2&&clear&&!(h<=6&&ready)?'ren':state.dig?'dig':null;
  if(!mode){const n=d.rows.reduce((s,r)=>s+bitCount(r),0);
-  if(h<=6&&n%2==0&&n<=20&&n>0&&!holeCount(d.rows)){const m=pcBest(d.rows,d.cur,d.hold,d.next);if(m)return {mode:'pc',move:m}}
+  const deep=d.next.length>=12;
+  if(h<=6&&n%2==0&&n<=(deep?28:20)&&n>0&&!holeCount(d.rows)){const m=h<=4?pcBest(d.rows,d.cur,d.hold,d.next):deep?pcDeep(d.rows,d.cur,d.hold,d.next):null;if(m)return {mode:'pc',move:m}}
   mode=state.stack?'stack':'atk'}
- return {mode,w}}
+ return {mode,w,fire:oh>=10||d.pending>0}}
 function withPath(rows,d,m){
  const p=m.hold?(d.hold||d.next[0]):d.cur,same=places(rows,p,true).filter(v=>sig(v.cells)==sig(m.cells));
  const v=same.find(v=>v.tspin==!!m.tspin)||same[0];if(!v)return null;
