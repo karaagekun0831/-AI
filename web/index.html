@@ -25,6 +25,7 @@ button,select{font-size:1rem;padding:6px 16px}
 <p id="fire"></p>
 <p id="gaInfo"></p>
 <p id="limit" style="color:#ffd93d;font-weight:bold"></p>
+<p><label>AI 1のNEXT <select id="nx0"><option>5</option><option>12</option></select></label>　<label>AI（AI 2）のNEXT <select id="nx1"><option>5</option><option>12</option></select></label></p>
 <p id="modes" style="font-weight:bold"></p>
 <p><button id="like0">AI 1 いいね</button> <span id="liked0"></span>　<button id="like1">AI いいね</button> <span id="liked1"></span>　<label>いいね1回の点数 <input type="number" id="likeW" min="10" max="200" value="30" style="width:5em"></label></p>
 <p id="found"></p>
@@ -39,13 +40,13 @@ button,select{font-size:1rem;padding:6px 16px}
 <main><div><h2 id="name0">あなた</h2><canvas id="c0" width="400" height="550"></canvas></div>
 <div><h2>AI</h2><canvas id="c1" width="400" height="550"></canvas></div></main>
 <p id="pad"><button data-k="c">ホールド</button><button data-k="z">左回転</button><button data-k="arrowup">右回転</button><br><button data-k="arrowleft">←</button><button data-k="arrowdown">↓</button><button data-k="arrowright">→</button><button data-k=" ">落とす</button></p>
-<p style="opacity:.6">バージョン 50</p>
-<script src="ai.js?v=50"></script>
+<p style="opacity:.6">バージョン 52</p>
+<script src="ai.js?v=52"></script>
 <script>
 let P=[],running=false,game=0,watching=false;
 
 function player(){const g={b:Array.from({length:24},()=>Array(10).fill('')),q:[],hold:null,used:false,pending:0,queue:[],b2b:false,ren:-1,sent:0};fill(g);spawn(g);return g}
-function fill(g){while(g.q.length<7){const bag=[...'IJLOSTZ'];while(bag.length)g.q.push(bag.splice(Math.random()*bag.length|0,1)[0])}}
+function fill(g){while(g.q.length<14){const bag=[...'IJLOSTZ'];while(bag.length)g.q.push(bag.splice(Math.random()*bag.length|0,1)[0])}}
 function spawn(g,p){if(!p){p=g.q.shift();fill(g);g.drawn=(g.drawn||0)+1;g.last=p}g.m={p,r:0,x:3,y:2,spun:false};if(hit(g,0,3,2))over(g,'次のミノが出る場所がふさがった')}
 function hit(g,r,x,y){return SHAPES[g.m.p][r].some(([cx,cy])=>{const X=x+cx,Y=y+cy;return X<0||X>9||Y<0||Y>23||g.b[Y][X]})}
 function move(g,dx,dy){const m=g.m;if(hit(g,m.r,m.x+dx,m.y+dy))return false;m.x+=dx;m.y+=dy;m.spun=false;return true}
@@ -90,7 +91,7 @@ function lock(g,cells,p,ts,mini){
  {const won=(g.drawn>14?donationStep(g,g.hist[g.hist.length-1],cells,rows(g),n,!!ts):null);
   if(won&&won.length){for(const k of won)patterns[k]=Math.max(patterns[k]||0,60);g.donated=(g.donated||0)+1;savePat();log.textContent=`ドネイトが成功した形を覚えました（${g.donated}回目）`}}
  if(!n&&cells.every(c=>c[1]<4))return over(g,'赤い線より上にミノを置いた');
- if(n)g.cleared=true;g.used=false;g.viewQ=g.q.slice(0,5);spawn(g)}
+ if(n)g.cleared=true;g.used=false;g.viewQ=g.q.slice(0,12);spawn(g)}
 const wins=[0,0];
 function over(g,why){if(!running)return;running=false;wins[1-P.indexOf(g)]++;score.textContent=`勝敗 ${watching?'AI 1':'あなた'} ${wins[0]} - ${wins[1]} ${watching?'AI 2':'AI'}`;
  if(again.checked){const id=game;setTimeout(()=>{if(id==game&&!running)begin()},2500)}g.lost=why||'置ける場所がない';msg.textContent=g.lost+' → '+watching?'AI '+(P.indexOf(g)==0?2:1)+' の勝ち':P.indexOf(g)==0?'AIの勝ち':'あなたの勝ち！'}
@@ -105,7 +106,7 @@ function draw(g,i){const c=document.getElementById('c'+i).getContext('2d');c.cle
  if(!stunned(g))for(const [x,y] of cellsOf(g))if(y>=2)sq(75+x*25,(y-2)*25,g.m.p);
  const mini=(p,x,y)=>p&&SHAPES[p][0].forEach(([a,b])=>sq(x+a*15,y+b*15,p,15));
  c.fillStyle='#eef';c.fillText('HOLD',10,15);mini(g.hold,8,25);c.fillText('NEXT',340,15);
- (stunned(g)&&g.viewQ||g.q).slice(0,5).forEach((p,k)=>mini(p,336,25+k*45));
+ (stunned(g)&&g.viewQ||g.q).slice(0,g.nx||5).forEach((p,k)=>{const y=25+k*((g.nx||5)>5?41:45);mini(p,336,y)});
  for(let k=0;k<Math.min(g.pending,20);k++){c.fillStyle='#ff3b4e';c.fillRect(64,525-k*25,9,23)}
  const f=g.fx,age=f?performance.now()-f.t:9999;
  if(age<300){c.globalAlpha=1-age/300;c.fillStyle='#fff';for(const y of f.rows)c.fillRect(75-age/4,(y-2)*25,250+age/2,24);c.globalAlpha=1}
@@ -119,7 +120,7 @@ const show=()=>P.forEach(draw);
 const nap=ms=>new Promise(r=>setTimeout(r,ms));
 let paused=false;const stunned=g=>performance.now()<(g.stun||0);
 async function sleep(ms){await nap(ms);while(running&&paused)await nap(50)}
-const worker=new Worker('worker.js?v=50'),waits={};let seq=0;
+const worker=new Worker('worker.js?v=52'),waits={};let seq=0;
 worker.onmessage=e=>{waits[e.data.id](e.data);delete waits[e.data.id]};
 worker.onerror=e=>{running=false;msg.textContent='AIの起動に失敗しました: '+e.message};
 const ask=d=>new Promise(r=>{d.id=++seq;waits[d.id]=r;worker.postMessage(d)});
@@ -132,7 +133,7 @@ async function aiTurn(id,idx){
   if(paused){await nap(30);continue}
   const danger=height(you)>=12;
   const risk=threat(you),ctx={wait:!danger&&(g.pending>0&&height(g)+g.pending<=16||risk>=4&&height(g)<=8), push:danger?3:g.pending>4?2:0};
-  const q=g.q.slice(0,5);
+  const q=g.q.slice(0,g.nx||5);
   const oppCells=you.b.flat().filter(c=>c).length,myCells=g.b.flat().filter(c=>c).length;
   const justPC=g.pcs>0&&myCells==0;
   if(!g.plan&&g.drawn>14&&g.ren<0&&g.pending==0&&risk<4&&height(g)<=3&&(justPC||myCells%2==1)&&oppCells%2==1&&centerCells(g)<=4&&+level.value>=75){
@@ -148,7 +149,7 @@ async function aiTurn(id,idx){
    else if(midHeight(g)+g.pending>=16||height(g)>=20)g.plan=n>=3?'fire':null}
   if(g.plan)ctx.ren=g.plan;
   if(g.opening&&(height(g)>4||g.pending>0||(g.dpc&&height(g)==0)))g.opening=false;
-  const k=(g.drawn+5)%7,seen=[g.last,...q].slice(6-k),bag=[...'IJLOSTZ'].filter(p=>!seen.includes(p)).join('');
+  const k=(g.drawn+q.length)%7,seen=[g.last,...q].slice(q.length+1-k),bag=[...'IJLOSTZ'].filter(p=>!seen.includes(p)).join('');
   if(g.opening&&g.pending>0)g.opening=false;
   const res=await ask({sg:sgaFor(g),burst:g.burstAt!=null&&g.drawn-g.burstAt<8,simple:simple.checked,b2bn:g.b2bn||0,shapes:dt.checked&&g.drawn>20?[...shapes,DT_SHAPE]:shapes,style:g.style,dpcMode:!!g.dpcMode,patterns:topPatterns(),who:idx,garbage:g.b.filter(r=>r.includes('G')).length,pending:g.pending+you.queue.reduce((a,x)=>a+x.n,0),opp:{rows:rows(you),cur:you.m.p,hold:you.hold,next:you.q.slice(0,5),b2b:you.b2b,ren:you.ren},bag,rows:rows(g),cur:g.m.p,hold:g.hold,next:q,b2b:g.b2b,ren:g.ren,weights,ctx,level:level.value,opening:g.opening,td:g.type=='auto',early:g.drawn<=45,cleared:!!g.cleared&&g.drawn<=35,
    book:g.drawn>16&&g.type!='none'?'mid':g.type=='none'?'none':['pc','ren'].includes(g.type)?'none':g.type});
@@ -183,7 +184,7 @@ function hardPath(g,cells){const start={...g.m},want=sig(cells);
   let fine=true;for(let i=0;i<Math.abs(dx);i++){if(!move(g,Math.sign(dx),0)){fine=false;break}path.push(dx<0?'l':'r')}
   if(fine){while(move(g,0,1));if(sig(cellsOf(g))==want){g.m=start;return path}}}
  g.m=start;return null}
-const begin=()=>{paused=false;pause.textContent='中断 (Esc)';stopTraining();start.blur();game++;P=[];P[0]=player();P[1]=player();running=true;watching=mode.value=='watch';name0.textContent=watching?'AI 1':'あなた';mode.blur();P.forEach((g,i)=>{g.type=watching&&i==0?tpl1.value:tpl.value;g.style=0;g.pcs=0;g.ind=Math.random()*12|0;g.mode='';g.opening=g.type=='pc';g.plan=g.type=='ren'?'build':null});tpl.blur();tpl1.blur();
+const begin=()=>{paused=false;pause.textContent='中断 (Esc)';stopTraining();start.blur();game++;P=[];P[0]=player();P[1]=player();running=true;watching=mode.value=='watch';name0.textContent=watching?'AI 1':'あなた';mode.blur();P.forEach((g,i)=>{g.type=watching&&i==0?tpl1.value:tpl.value;g.style=0;g.pcs=0;g.nx=+(i?nx1.value:watching?nx0.value:5);g.ind=Math.random()*12|0;g.mode='';g.opening=g.type=='pc';g.plan=g.type=='ren'?'build':null});tpl.blur();tpl1.blur();
  msg.textContent=watching?'AI同士の観戦中':'対戦中';show();aiTurn(game,1);if(watching)aiTurn(game,0);if(online.checked)learn(1,++training)};
 let last=performance.now();
 function frame(now){const dt=Math.min(100,now-last);last=now;
@@ -241,7 +242,7 @@ let ga={pop:[],gen:1,games:0,adopted:0};try{const v=JSON.parse(localStorage.getI
 const gauss=()=>Math.sqrt(-2*Math.log(1-Math.random()))*Math.cos(6.283*Math.random());
 const mutate=(w,rate,size)=>w.map((v,k)=>{if(Math.random()<rate)v+=gauss()*size*(Math.abs(DEFAULT[k])*0.3+0.1);return k>=40?Math.max(0,v):k>=13&&k<24?Math.max(0,Math.min(4,v)):v});
 async function learn(size,id){
- const pool=Array.from({length:size},()=>new Worker('worker.js?v=50'));
+ const pool=Array.from({length:size},()=>new Worker('worker.js?v=52'));
  const active=()=>id==training&&(running||train.dataset.on);
  const began=performance.now(),before=ga.games; // 速さを測る
  const play=async(jobs,done)=>{let next=0;const out=Array(jobs.length);
@@ -290,7 +291,7 @@ const showModes=()=>{modes.textContent=P.map((g,i)=>`${i?'AI':watching?'AI 1':'�
 [like0,like1].forEach((btn,i)=>btn.onclick=()=>{btn.blur();const g=P[i];if(!g||i==0&&!watching)return;
  const k=g.ind||0;sga.likes[k]=(sga.likes[k]||0)+(+likeW.value||30);saveS();(i?liked1:liked0).textContent=`案${k+1}に +${sga.likes[k]}点`});
 async function learnSimple(size,id){
- const pool=Array.from({length:size},()=>new Worker('worker.js?v=50'));
+ const pool=Array.from({length:size},()=>new Worker('worker.js?v=52'));
  try{while(id==training){
   const seeds=[1+Math.random()*1e6|0,1+Math.random()*1e6|0],fit=Array(sga.pop.length).fill(0),apm=[...fit];let next=0,done=0;
   await Promise.all(pool.map(async w=>{while(next<sga.pop.length*2&&id==training){const j=next++,k=j>>1,r=await call(w,{type:'sga',g:sga.pop[k],seed:seeds[j&1]});
@@ -308,7 +309,7 @@ train.onclick=()=>{train.blur();
  running=false;msg.textContent='学習中（対戦は止めています）';train.dataset.on='1';train.textContent='学習を止める';
  learn(Math.max(1,Math.min(16,(navigator.hardwareConcurrency||4)-1)),++training)};
 bench.onclick=()=>{bench.blur();if(running){stats.textContent='先に「対戦をやめる」を押してください';return}
- bench.disabled=true;stats.textContent='測定中… 0/300手';const w=new Worker('worker.js?v=50');
+ bench.disabled=true;stats.textContent='測定中… 0/300手';const w=new Worker('worker.js?v=52');
  let seed=1;const rnd=()=>(seed=seed*48271%2147483647)/2147483647,q=[];
  while(q.length<620){const bag=[...'IJLOSTZ'];while(bag.length)q.push(bag.splice(rnd()*bag.length|0,1)[0])}
  const end=t=>{stats.textContent=t;msg.textContent=t;w.terminate();bench.disabled=false};
