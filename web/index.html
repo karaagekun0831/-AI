@@ -40,8 +40,8 @@ button,select{font-size:1rem;padding:6px 16px}
 <main><div><h2 id="name0">あなた</h2><canvas id="c0" width="400" height="550"></canvas></div>
 <div><h2>AI</h2><canvas id="c1" width="400" height="550"></canvas></div></main>
 <p id="pad"><button data-k="c">ホールド</button><button data-k="z">左回転</button><button data-k="arrowup">右回転</button><br><button data-k="arrowleft">←</button><button data-k="arrowdown">↓</button><button data-k="arrowright">→</button><button data-k=" ">落とす</button></p>
-<p style="opacity:.6">バージョン 52</p>
-<script src="ai.js?v=52"></script>
+<p style="opacity:.6">バージョン 53</p>
+<script src="ai.js?v=53"></script>
 <script>
 let P=[],running=false,game=0,watching=false;
 
@@ -120,7 +120,7 @@ const show=()=>P.forEach(draw);
 const nap=ms=>new Promise(r=>setTimeout(r,ms));
 let paused=false;const stunned=g=>performance.now()<(g.stun||0);
 async function sleep(ms){await nap(ms);while(running&&paused)await nap(50)}
-const worker=new Worker('worker.js?v=52'),waits={};let seq=0;
+const worker=new Worker('worker.js?v=53'),waits={};let seq=0;
 worker.onmessage=e=>{waits[e.data.id](e.data);delete waits[e.data.id]};
 worker.onerror=e=>{running=false;msg.textContent='AIの起動に失敗しました: '+e.message};
 const ask=d=>new Promise(r=>{d.id=++seq;waits[d.id]=r;worker.postMessage(d)});
@@ -136,17 +136,17 @@ async function aiTurn(id,idx){
   const q=g.q.slice(0,g.nx||5);
   const oppCells=you.b.flat().filter(c=>c).length,myCells=g.b.flat().filter(c=>c).length;
   const justPC=g.pcs>0&&myCells==0;
-  if(!g.plan&&g.drawn>14&&g.ren<0&&g.pending==0&&risk<4&&height(g)<=3&&(justPC||myCells%2==1)&&oppCells%2==1&&centerCells(g)<=4&&+level.value>=75){
+  if(!simple.checked&&!g.plan&&g.drawn>14&&g.ren<0&&g.pending==0&&risk<4&&height(g)<=3&&(justPC||myCells%2==1)&&oppCells%2==1&&centerCells(g)<=4&&+level.value>=75){
    g.plan='build';g.opening=false;g.holeBase=holesIn(rows(g));log.textContent='相手がパフェを取れないので、中開けを組みます'}
   if(g.plan=='build'&&holesIn(rows(g))>(g.holeBase||0)+2)g.plan=readyRows(rows(g))>=4?'fire':null; /* 汚くなったらやめる */
   if(g.plan=='fire'&&g.ren>=0)g.fired=true;
   if(+level.value>=75&&g.ren<0&&!g.opening&&g.type!='none'&&!g.dpc){ /* 連鎖プランを立てる */
-   if((g.type=='ren'||g.style==1&&g.drawn>15)&&!g.plan&&!g.opening&&g.drawn>15&&g.pending==0&&risk<4&&(height(g)<=2||g.style==1&&height(g)<=8&&centerCells(g)<=4)&&(g.style==1||holesIn(rows(g))==0)&&height(you)<12&&(g.style==1||Math.random()<0.2)){g.plan='build';g.holeBase=holesIn(rows(g));log.textContent=`AIが連鎖をねらいます: 10段積むと連鎖で約12 / そのままテトリスで約9`}
+   if((!simple.checked||g.type=='ren')&&(g.type=='ren'||g.style==1&&g.drawn>15)&&!g.plan&&!g.opening&&g.drawn>15&&g.pending==0&&risk<4&&(height(g)<=2||g.style==1&&height(g)<=8&&centerCells(g)<=4)&&(g.style==1||holesIn(rows(g))==0)&&height(you)<12&&(g.style==1||Math.random()<0.2)){g.plan='build';g.holeBase=holesIn(rows(g));log.textContent=`AIが連鎖をねらいます: 10段積むと連鎖で約12 / そのままテトリスで約9`}
    else if(g.plan=='fire'&&g.fired){g.plan=null;g.fired=false}}
   if(g.plan=='fire'&&g.ren>=0)g.fired=true;
   if(g.plan=='build'){const n=readyRows(rows(g)),chain=renSum(Math.round(n*0.75)),tet=Math.max(0,Math.floor(n/4)*5-1);
-   if(n>=(g.type=='ren'?Math.max(18,+minren.value+10):+minren.value+2)){g.plan='fire';log.textContent=`連鎖を発動: 予想 ${chain} / テトリスなら ${tet}`}
-   else if(midHeight(g)+g.pending>=16||height(g)>=20)g.plan=n>=3?'fire':null}
+   if(n>=(g.type=='ren'?Math.max(19,+minren.value+11):+minren.value+2)){g.plan='fire';log.textContent=`連鎖を発動: 予想 ${chain} / テトリスなら ${tet}`}
+   else if(midHeight(g)+g.pending>=17||height(g)>=20)g.plan=n>=3?'fire':null}
   if(g.plan)ctx.ren=g.plan;
   if(g.opening&&(height(g)>4||g.pending>0||(g.dpc&&height(g)==0)))g.opening=false;
   const k=(g.drawn+q.length)%7,seen=[g.last,...q].slice(q.length+1-k),bag=[...'IJLOSTZ'].filter(p=>!seen.includes(p)).join('');
@@ -242,7 +242,7 @@ let ga={pop:[],gen:1,games:0,adopted:0};try{const v=JSON.parse(localStorage.getI
 const gauss=()=>Math.sqrt(-2*Math.log(1-Math.random()))*Math.cos(6.283*Math.random());
 const mutate=(w,rate,size)=>w.map((v,k)=>{if(Math.random()<rate)v+=gauss()*size*(Math.abs(DEFAULT[k])*0.3+0.1);return k>=40?Math.max(0,v):k>=13&&k<24?Math.max(0,Math.min(4,v)):v});
 async function learn(size,id){
- const pool=Array.from({length:size},()=>new Worker('worker.js?v=52'));
+ const pool=Array.from({length:size},()=>new Worker('worker.js?v=53'));
  const active=()=>id==training&&(running||train.dataset.on);
  const began=performance.now(),before=ga.games; // 速さを測る
  const play=async(jobs,done)=>{let next=0;const out=Array(jobs.length);
@@ -282,8 +282,8 @@ async function checkLimit(w){let seed=1;const rnd=()=>(seed=seed*48271%214748364
  try{localStorage.setItem('ga',JSON.stringify(ga))}catch(e){}showLimit()}
 showLimit();
 // かんたん評価の遺伝的アルゴリズム (APM + ドネイト特訓 + いいね)
-let sga={pop:[],gen:1,best:[...SDEF],likes:{}};try{const v=JSON.parse(localStorage.getItem('sga'));if(v&&v.best.length==SDEF.length)sga=v}catch(e){}
-const saveS=()=>{try{localStorage.setItem('sga',JSON.stringify(sga))}catch(e){}};
+let sga={pop:[],gen:1,best:[...SDEF],likes:{}};try{const v=JSON.parse(localStorage.getItem('sga2'));if(v&&v.best.length==SDEF.length)sga=v}catch(e){}
+const saveS=()=>{try{localStorage.setItem('sga2',JSON.stringify(sga))}catch(e){}};
 const mutS=(v,rate)=>sgClamp(v.map((x,k)=>Math.random()<rate?x+(Math.random()-Math.random())*(SDEF[k]*0.4+0.2):x));
 while(sga.pop.length<12)sga.pop.push(sga.pop.length?mutS(sga.best,0.6):[...sga.best]);
 const sgaFor=g=>watching?sga.pop[g.ind]||sga.best:sga.best;
@@ -291,7 +291,7 @@ const showModes=()=>{modes.textContent=P.map((g,i)=>`${i?'AI':watching?'AI 1':'�
 [like0,like1].forEach((btn,i)=>btn.onclick=()=>{btn.blur();const g=P[i];if(!g||i==0&&!watching)return;
  const k=g.ind||0;sga.likes[k]=(sga.likes[k]||0)+(+likeW.value||30);saveS();(i?liked1:liked0).textContent=`案${k+1}に +${sga.likes[k]}点`});
 async function learnSimple(size,id){
- const pool=Array.from({length:size},()=>new Worker('worker.js?v=52'));
+ const pool=Array.from({length:size},()=>new Worker('worker.js?v=53'));
  try{while(id==training){
   const seeds=[1+Math.random()*1e6|0,1+Math.random()*1e6|0],fit=Array(sga.pop.length).fill(0),apm=[...fit];let next=0,done=0;
   await Promise.all(pool.map(async w=>{while(next<sga.pop.length*2&&id==training){const j=next++,k=j>>1,r=await call(w,{type:'sga',g:sga.pop[k],seed:seeds[j&1]});
@@ -309,7 +309,7 @@ train.onclick=()=>{train.blur();
  running=false;msg.textContent='学習中（対戦は止めています）';train.dataset.on='1';train.textContent='学習を止める';
  learn(Math.max(1,Math.min(16,(navigator.hardwareConcurrency||4)-1)),++training)};
 bench.onclick=()=>{bench.blur();if(running){stats.textContent='先に「対戦をやめる」を押してください';return}
- bench.disabled=true;stats.textContent='測定中… 0/300手';const w=new Worker('worker.js?v=52');
+ bench.disabled=true;stats.textContent='測定中… 0/300手';const w=new Worker('worker.js?v=53');
  let seed=1;const rnd=()=>(seed=seed*48271%2147483647)/2147483647,q=[];
  while(q.length<620){const bag=[...'IJLOSTZ'];while(bag.length)q.push(bag.splice(rnd()*bag.length|0,1)[0])}
  const end=t=>{stats.textContent=t;msg.textContent=t;w.terminate();bench.disabled=false};
