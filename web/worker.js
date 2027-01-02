@@ -1,8 +1,8 @@
 // AIを別スレッドで動かすので、画面が固まらない
-importScripts('ai.js?v=52');
+importScripts('ai.js?v=53');
 const PIECES='IJLOSTZ';
 const LEVEL={25:[1,4,0.25],50:[2,6,0.08],75:[6,8,0],100:[6,18,0]};
-const ready=fetch('ai.wasm?v=52').then(r=>r.arrayBuffer()).then(b=>WebAssembly.instantiate(b)).then(r=>r.instance.exports);
+const ready=fetch('ai.wasm?v=53').then(r=>r.arrayBuffer()).then(b=>WebAssembly.instantiate(b)).then(r=>r.instance.exports);
 let PAT=[]; // 対戦から見つけた地形
 function setIO(io,d,depth,width){
  const id=p=>p?PIECES.indexOf(p):-1;
@@ -56,11 +56,14 @@ const states={};
 // かんたん評価は、ここで完結する (Rustを使わない)
 function runSimple(d,lv){
  const st=states[d.who]=states[d.who]||{};let m=null,name=null,mode='atk';
+ // 開幕TD: 2ライン以上のT-Spinが撃てるなら、お邪魔が来ていても撃つ
+ if(d.td&&d.early&&[d.cur,d.hold||d.next[0]].includes('T')){const t=places(d.rows,'T',true).find(v=>v.tspin&&aLock(d.rows,v.cells)[1]>=2);
+  if(t){m={cells:t.cells,hold:d.cur!='T',tspin:true};return postMessage({id:d.id,mode,note:'開幕TDを発火します',mv:withPath(d.rows,d,m)})}}
  if(d.opening){const r=pcSolve(d.rows,d.cur,d.hold,d.next,true,d.bag,1);if(r){m=r;name='pc';mode='pc'}}
  if(!m&&d.book&&d.book!='none'){const r=book(d.rows,d.cur,d.hold,d.next,d.book,false,true);if(r){m=r;name=r.name}}
  if(!m){const c=decide(d,st);mode=c.mode;
   if(c.move){m=c.move;name='pc'}
-  else{m=simpleThink(d.rows,d.cur,d.hold,d.next,d.b2b,d.ren,{mode:c.mode,garbage:d.garbage,pats:new Set(d.patterns||[])},d.next.length>5?(lv>=100?9:7):(lv>=100?6:5),d.next.length>5?16:(lv>=100?24:18),c.w,st.plan);st.plan=m&&m.plan}}
+  else{m=simpleThink(d.rows,d.cur,d.hold,d.next,d.b2b,d.ren,{mode:c.mode,fire:c.fire,garbage:d.garbage,pats:new Set(d.patterns||[])},d.next.length>5?(lv>=100?9:7):(lv>=100?6:5),d.next.length>5?16:(lv>=100?24:18),c.w,st.plan);st.plan=m&&m.plan}}
  postMessage({id:d.id,name,mode,mv:m&&withPath(d.rows,d,m)})}
 onmessage=async e=>{
  try{
